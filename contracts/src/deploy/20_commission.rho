@@ -151,7 +151,9 @@ in {
         match n {
           (true, now) => {
             new CommissionProposal, proposalState, proposalCoverGo, proposalCoverBind,
-                proposalCoverMembership, proposalCoverAttach, uCh in {
+                proposalCoverMembership, proposalCoverAttach, proposalEscrowGo,
+                proposalEscrowBind, proposalEscrowMembership, proposalEscrowAttach,
+                uCh in {
               proposalState!({
                 "proposalId": proposalId,
                 "publicationId": data.get("publicationId"),
@@ -172,6 +174,10 @@ in {
                 "coverPerClaimLimit": 0,
                 "coverAggregateRemaining": 0,
                 "coverInsured": "",
+                "coverTier": "",
+                "coverTarget": 0,
+                "coverFunded": 0,
+                "coverExpiryHeight": 0,
                 "status": "proposed",
                 "escrowUri": "",
                 "createdAtHeight": now,
@@ -201,7 +207,11 @@ in {
                                 "coverAssetId": s.get("coverAssetId"),
                                 "coverPerClaimLimit": s.get("coverPerClaimLimit"),
                                 "coverAggregateRemaining": s.get("coverAggregateRemaining"),
-                                "coverInsured": s.get("coverInsured")}))
+                                "coverInsured": s.get("coverInsured"),
+                                "coverTier": s.get("coverTier"),
+                                "coverTarget": s.get("coverTarget"),
+                                "coverFunded": s.get("coverFunded"),
+                                "coverExpiryHeight": s.get("coverExpiryHeight")}))
                 }
               } |
 
@@ -223,6 +233,40 @@ in {
                                     match r {
                                       (true, "editor") => { proposalCoverAttach!(s, callerId, opId2, coverUri, *ret2) }
                                       (true, "publisher") => { proposalCoverAttach!(s, callerId, opId2, coverUri, *ret2) }
+                                      _ => { proposalState!(s) | ret2!((false, "role")) }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                            stored => { proposalState!(s) | ret2!(stored) }
+                          }
+                        }
+                      }
+                      _ => { ret2!((false, "not owner")) }
+                    }
+                  }
+                }
+              } |
+
+              contract CommissionProposal(@"attachEscrowCover", dId2, @opId2, @escrowUri, ret2) = {
+                new o2 in {
+                  authOwner!(*dId2, *o2) |
+                  for (@oc <- o2) {
+                    match oc {
+                      (true, callerId) => {
+                        for (@s <- proposalState) {
+                          match s.get("ops").get(callerId ++ ":" ++ opId2) {
+                            Nil => {
+                              if (s.get("status") != "proposed" && s.get("status") != "accepted") {
+                                proposalState!(s) | ret2!((false, "status"))
+                              } else {
+                                new rCh in {
+                                  commRole!(s.get("publicationUri"), callerId, *rCh) |
+                                  for (@r <- rCh) {
+                                    match r {
+                                      (true, "editor") => { proposalEscrowAttach!(s, callerId, opId2, escrowUri, *ret2) }
+                                      (true, "publisher") => { proposalEscrowAttach!(s, callerId, opId2, escrowUri, *ret2) }
                                       _ => { proposalState!(s) | ret2!((false, "role")) }
                                     }
                                   }
@@ -296,11 +340,15 @@ in {
                               (true, Nil) => {
                                 proposalState!(
                                   s.set("coverUri", coverUri)
+                                   .set("coverTier", "policy")
                                    .set("coverStatus", info.get("status"))
                                    .set("coverAssetId", info.get("assetId"))
                                    .set("coverPerClaimLimit", info.get("perClaimLimit"))
                                    .set("coverAggregateRemaining", info.get("aggregateRemaining"))
                                    .set("coverInsured", info.get("insured"))
+                                   .set("coverTarget", 0)
+                                   .set("coverFunded", 0)
+                                   .set("coverExpiryHeight", 0)
                                    .set("ops", s.get("ops").set(callerId ++ ":" ++ opId, (true, Nil)))) |
                                 ret2!((true, Nil))
                               }
@@ -337,6 +385,121 @@ in {
                                 (true, info) => {
                                   proposalCoverBind!(s, callerId, opId, coverUri,
                                                      info, charter, *ret2)
+                                }
+                                _ => { proposalState!(s) | ret2!(c) }
+                              }
+                            }
+                          }
+                        }
+                        _ => { proposalState!(s) | ret2!((false, "publication")) }
+                      }
+                    }
+                  }
+                }
+              } |
+
+              contract proposalEscrowGo(@escrowUri, ret2) = {
+                if (escrowUri.length() == 0) {
+                  ret2!((false, "escrow"))
+                } else {
+                  new aCh in {
+                    resolveComponent!("component:rsure-adapter", *aCh) |
+                    for (@a <- aCh) {
+                      match a {
+                        (true, Adapter) => {
+                          new vCh in {
+                            @Adapter!("escrow", escrowUri, *vCh) |
+                            for (@v <- vCh) {
+                              match v {
+                                (true, info) => { ret2!((true, info)) }
+                                _ => { ret2!((false, "escrow")) }
+                              }
+                            }
+                          }
+                        }
+                        _ => { ret2!((false, "rsure adapter")) }
+                      }
+                    }
+                  }
+                }
+              } |
+
+              contract proposalEscrowBind(@s, @callerId, @opId, @escrowUri, @info,
+                                          @charter, ret2) = {
+                if (info.get("status") != "funded") {
+                  proposalState!(s) | ret2!((false, "escrow status"))
+                } else {
+                  if (info.get("insured") != charter.get("treasuryAccountId")) {
+                    proposalState!(s) | ret2!((false, "insured"))
+                  } else {
+                    if (info.get("assetId") != charter.get("assetId")) {
+                      proposalState!(s) | ret2!((false, "asset"))
+                    } else {
+                      proposalEscrowMembership!(s, callerId, opId, escrowUri, info, *ret2)
+                    }
+                  }
+                }
+              } |
+
+              contract proposalEscrowMembership(@s, @callerId, @opId, @escrowUri,
+                                                @info, ret2) = {
+                new aCh in {
+                  resolveComponent!("component:rsure-adapter", *aCh) |
+                  for (@a <- aCh) {
+                    match a {
+                      (true, Adapter) => {
+                        new mCh in {
+                          @Adapter!("escrowMembership", escrowUri, info.get("id"), *mCh) |
+                          for (@m <- mCh) {
+                            match m {
+                              (true, Nil) => {
+                                proposalState!(
+                                  s.set("coverUri", escrowUri)
+                                   .set("coverTier", "escrow")
+                                   .set("coverStatus", info.get("status"))
+                                   .set("coverAssetId", info.get("assetId"))
+                                   .set("coverPerClaimLimit", 0)
+                                   .set("coverAggregateRemaining", 0)
+                                   .set("coverInsured", info.get("insured"))
+                                   .set("coverTarget", info.get("target"))
+                                   .set("coverFunded", info.get("funded"))
+                                   .set("coverExpiryHeight", info.get("expiryHeight"))
+                                   .set("ops", s.get("ops").set(callerId ++ ":" ++ opId, (true, Nil)))) |
+                                ret2!((true, Nil))
+                              }
+                              _ => { proposalState!(s) | ret2!((false, "escrow membership")) }
+                            }
+                          }
+                        }
+                      }
+                      _ => { proposalState!(s) | ret2!((false, "rsure adapter")) }
+                    }
+                  }
+                }
+              } |
+
+              contract proposalEscrowAttach(@s, @callerId, @opId, @escrowUri, ret2) = {
+                if (s.get("coverUri") != "") {
+                  if (s.get("coverUri") == escrowUri) {
+                    proposalState!(
+                      s.set("ops", s.get("ops").set(callerId ++ ":" ++ opId, (true, Nil)))) |
+                    ret2!((true, Nil))
+                  } else {
+                    proposalState!(s) | ret2!((false, "cover"))
+                  }
+                } else {
+                  new chCh in {
+                    commCharter!(s.get("publicationUri"), *chCh) |
+                    for (@ch <- chCh) {
+                      match ch {
+                        (true, charter) => {
+                          new cCh in {
+                            proposalEscrowGo!(escrowUri, *cCh) |
+                            for (@c <- cCh) {
+                              match c {
+                                (true, info) => {
+                                  proposalEscrowBind!(s, callerId, opId, escrowUri,
+                                                      info, charter, *ret2)
                                 }
                                 _ => { proposalState!(s) | ret2!(c) }
                               }

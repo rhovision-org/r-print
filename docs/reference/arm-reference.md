@@ -34,9 +34,12 @@ Publication writes: `addMember`, `removeMember`, `setRole`, `attestSelf`, `pause
 ## CommissionFactory / CommissionProposal
 
 Factory: `propose`, `issued`. Proposal reads: `info`, `status`, `milestones`, `cover`,
-`coverInfo`. Proposal writes: `accept`, `fund`, `attachCover`, `cancel`. `attachCover` requires
-an active policy insured to the publication treasury and matching the charter asset, and is
-single-assignment.
+`coverInfo`. Proposal writes: `accept`, `fund`, `attachCover`, `attachEscrowCover`, `cancel`.
+`attachCover` requires an active policy insured to the publication treasury and matching the
+charter asset (Tier 1). `attachEscrowCover` requires a funded escrow, insured to the treasury,
+matching the charter asset and registered in the r-sure escrow book (Tier 0). Cover is
+single-assignment across both arms; `coverInfo` reports `coverTier`, the escrow target/funded/
+expiry fields, and the policy limit fields.
 
 ## CommissionEscrowFactory / CommissionEscrow
 
@@ -47,9 +50,12 @@ Factory: `createFunded`, `issued`. Escrow reads: `info`, `status`, `balance`, `m
 ## RgenAdapter / RsureAdapter
 
 `RgenAdapter`: `health`, `claim`, `kasset`, `provenance`, `provenanceInfo`, `identity`,
-`credential`, `membership`. `RsureAdapter`: `health`, `policy`, `slip`, `membership`.
-`provenanceInfo` refuses an empty URI with `uri`; the other entity reads resolve by
-caller-supplied URI.
+`credential`, `membership`. `RsureAdapter`: `health`, `policy`, `slip`, `escrow`,
+`escrowMembership`, `membership`. `provenanceInfo` refuses an empty URI with `uri`; the other
+entity reads resolve by caller-supplied URI. `escrowMembership` looks the escrow up by id in
+the r-sure book and compares the stored `Uri` with `.toString()`: a match is `(true, Nil)`, a
+mismatch or unknown id is `(false, "escrow membership")`. `health` also resolves
+`component:escrow-book`.
 
 `identity` and `slip` are read-only and are `assumption` rows in the flow manifest.
 `unit_interfaces` exercises a local `Slip("info")` mock, a positive r-gen identity from the
@@ -89,15 +95,16 @@ authority; it never writes the publication cell. Room and poll facts stay off-ch
 
 | Class | Meaning |
 |---|---|
-| SDK builder + web method | Every data-argument arm of publication, commission/escrow, article, edition and coordination, plus the keystore and network reads. `RprintApi` has 45 methods. |
+| SDK builder + web method | Every data-argument arm of publication, commission/escrow, article, edition and coordination, plus the keystore and network reads. `RprintApi` has 46 methods (11 reads, 35 writes). |
 | SDK/CLI only | Operator and read helpers that the browser does not expose (for example `terms`, raw root `get`/`keys`, adapter health). |
 | Print-only | Capability-valued arms: `Payments("accountOf"|"depositFacet"|"refundPayment")` and installer `PrintRoot("register")`. A capability cannot cross a JSON boundary as a standalone client call. |
 
 Reads use `explore_call_term`; writes use the signed-deploy `call_term`. The web client's
 forms cover every write method, and `make client-wasm-smoke` pins the WASM boundary.
-`spec/vectors/client-ops.tsv` maps all 45 methods: 45 are `recorded`, 0 are `fixture-only`
-and 0 have no live test. `make check-client-ops` keeps that map explicit. The native-vault
-r-cash deposit is a live-only helper, not an `RprintApi` method, so it has no map row.
+`spec/vectors/client-ops.tsv` maps all 46 methods: all 46 are `recorded`, 0 are `fixture-only`
+and 0 have no live test. `make check-client-ops` keeps that map explicit.
+The native-vault r-cash deposit is a live-only helper, not an `RprintApi` method, so it has no
+map row.
 
 ## Reply shapes
 

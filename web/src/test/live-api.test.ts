@@ -3,12 +3,20 @@ import { MemoryDeployLog } from "../lib/deploy-log";
 import {
   ConfigError,
   DeployFailed,
+  DeployRejected,
   FinalityTimeout,
+  ProcessedTimeout,
+  StillUnknown,
   type DeployStatus,
   type ExploreResult,
   type NodeStatus,
   type NodeTransport,
 } from "../lib/node-client";
+import {
+  RECEIPT_VERSION,
+  ReceiptRefused,
+  type DeployReceipt,
+} from "../lib/deploy-receipt";
 import { LiveApi, WalletLockedError } from "../lib/live-api";
 import type {
   DecodedReply,
@@ -72,7 +80,16 @@ class FakeTransport implements NodeTransport {
       block: { blockHash: "block-1", blockNumber: 7 },
     },
   };
+  /** Successive status reads; the last reply is then repeated. */
+  statusQueue: DeployStatus[] = [];
+  /** Successive chain-status reads, for a chain that changes mid-flight. */
+  statusSeq: NodeStatus[] = [];
+  /** Successive genesis reads; the last value is then repeated. */
+  genesisValues: Array<string | null> = [];
+  genesis: string | null = null;
   finalized = true;
+  finalityError?: Error;
+  submitError?: Error;
   stat: NodeStatus = {
     networkId: "testnet",
     shardId: "/root",
@@ -82,10 +99,15 @@ class FakeTransport implements NodeTransport {
   };
 
   async status() {
-    return this.stat;
+    if (this.statusSeq.length > 1) return this.statusSeq.shift()!;
+    return this.statusSeq[0] ?? this.stat;
   }
   async height() {
     return 11;
+  }
+  async genesisBlockHash() {
+    if (this.genesisValues.length > 1) return this.genesisValues.shift()!;
+    return this.genesisValues[0] ?? this.genesis;
   }
   async explore(term: string): Promise<ExploreResult> {
     this.explored.push(term);
@@ -97,11 +119,13 @@ class FakeTransport implements NodeTransport {
   }
   async submit(body: unknown) {
     this.submitted.push(body);
+    if (this.submitError) throw this.submitError;
   }
   async deployStatus() {
-    return this.statusReply;
+    return this.statusQueue.length ? this.statusQueue.shift()! : this.statusReply;
   }
   async isFinalized() {
+    if (this.finalityError) throw this.finalityError;
     return this.finalized;
   }
   async faucet() {
@@ -117,6 +141,7 @@ const CONFIG: LiveConfig = {
   phloPrice: 1,
   processedTimeoutMs: 50,
   finalityTimeoutMs: 50,
+  ambiguousTimeoutMs: 10,
   componentUris: {
     "component:publication-factory": "rho:id:publication-factory",
     "component:commission-factory": "rho:id:commission-factory",
@@ -283,6 +308,7 @@ describe("LiveApi writes", () => {
     ["pausePublication", (api) => api.pausePublication("rho:id:p", { opId: "op", paused: true }), "pausePublication"],
     ["publicationAdmin", (api) => api.publicationAdmin("rho:id:p", { nonce: 1, action: "pause", args: [], sigs: [] }), "publicationAdmin"],
     ["attachCover", (api) => api.attachCover("rho:id:c", { opId: "op", coverUri: "rho:id:policy" }), "attachCover"],
+    ["attachEscrowCover", (api) => api.attachEscrowCover("rho:id:c", { opId: "op", coverUri: "rho:id:escrow" }), "attachEscrowCover"],
     [
       "proposeCommission",
       (api) =>
@@ -503,5 +529,256 @@ describe("LiveApi r-cash funding", () => {
     const { api, transport } = setupFunding();
     transport.finalized = false;
     await expect(api.fundNativeAccount(10)).rejects.toBeInstanceOf(FinalityTimeout);
+  });
+});
+
+describe("LiveApi write recovery", () => {
+  function setupWrite() {
+    const bridge = new FakeBridge();
+    const transport = new FakeTransport();
+    const log = new MemoryDeployLog();
+    const api = new LiveApi({ bridge, transport, config: CONFIG, log });
+    return { bridge, transport, log, api };
+  }
+
+  const member = { opId: "op:member", memberId: "1111member" };
+
+  function savedReceipt(
+    log: MemoryDeployLog,
+    overrides: Partial<DeployReceipt> = {},
+  ): DeployReceipt {
+    const deployId = overrides.deployId ?? "deploy-saved";
+    const receipt: DeployReceipt = {
+      schema: RECEIPT_VERSION,
+      deployId,
+      signature: deployId,
+      method: "addMember",
+      target: "rho:id:p",
+      signedAt: 1,
+      chain: {
+        nodeUrl: "http://node",
+        networkId: "testnet",
+        shardId: "/root",
+        genesisBlockHash: "g1",
+        identitySource: "genesis",
+      },
+      state: "pending",
+      ...overrides,
+    };
+    log.saveReceipt(receipt);
+    return receipt;
+  }
+
+  class FailingReceiptLog extends MemoryDeployLog {
+    override saveReceipt(_receipt: DeployReceipt): void {
+      throw new ReceiptRefused("the browser refused the receipt");
+    }
+  }
+
+  it("sends nothing when the receipt cannot be stored", async () => {
+    const transport = new FakeTransport();
+    const api = new LiveApi({
+      bridge: new FakeBridge(),
+      transport,
+      config: CONFIG,
+      log: new FailingReceiptLog(),
+    });
+    await expect(api.addMember("rho:id:p", member)).rejects.toBeInstanceOf(
+      ReceiptRefused,
+    );
+    expect(transport.submitted).toHaveLength(0);
+  });
+
+  it("keeps the receipt pending when every status read is unavailable", async () => {
+    const { api, transport, log } = setupWrite();
+    transport.statusReply = { NotProcessed: { status: "Block not yet available" } };
+    await expect(api.addMember("rho:id:p", member)).rejects.toBeInstanceOf(
+      ProcessedTimeout,
+    );
+    expect(transport.submitted).toHaveLength(1);
+    expect(log.list()[0]?.status).toBe("pending");
+    const pending = log.listPendingReceipts();
+    expect(pending).toHaveLength(1);
+    expect(pending[0]?.receipt?.state).toBe("pending");
+  });
+
+  it("does not report success for an included but unfinalized deploy", async () => {
+    const { api, transport, log } = setupWrite();
+    transport.finalized = false;
+    await expect(api.addMember("rho:id:p", member)).rejects.toBeInstanceOf(
+      FinalityTimeout,
+    );
+    expect(log.list()[0]?.status).toBe("pending");
+    expect(log.listPendingReceipts()[0]?.receipt?.inclusion?.blockHash).toBe("block-1");
+  });
+
+  it("reads the result from the same block after finality", async () => {
+    const bridge = new FakeBridge();
+    const transport = new FakeTransport();
+    const log = new MemoryDeployLog();
+    const api = new LiveApi({
+      bridge,
+      transport,
+      config: { ...CONFIG, rcashAccountFactoryUri: "rho:id:rcash" },
+      log,
+    });
+    transport.statusQueue = [
+      {
+        ProcessedWithSuccess: {
+          deployResult: [{ ok: true, values: ["rho:id:first"] }],
+          block: { blockHash: "block-1", blockNumber: 7 },
+        },
+      },
+      {
+        ProcessedWithSuccess: {
+          deployResult: [{ ok: true, values: ["rho:id:second"] }],
+          block: { blockHash: "block-1", blockNumber: 7 },
+        },
+      },
+    ];
+    const reply = await api.fundNativeAccount(1);
+    expect(reply).toEqual({ ok: true, value: { ownerId: "rho:id:second" } });
+  });
+
+  it("keeps the receipt pending when the re-read reports another block", async () => {
+    const { api, transport, log } = setupWrite();
+    transport.statusQueue = [
+      {
+        ProcessedWithSuccess: {
+          deployResult: [{ ok: true, values: [] }],
+          block: { blockHash: "block-1", blockNumber: 7 },
+        },
+      },
+      {
+        ProcessedWithSuccess: {
+          deployResult: [{ ok: true, values: [] }],
+          block: { blockHash: "block-2", blockNumber: 8 },
+        },
+      },
+    ];
+    await expect(api.addMember("rho:id:p", member)).rejects.toBeInstanceOf(
+      StillUnknown,
+    );
+    expect(log.list()[0]?.status).toBe("pending");
+    expect(log.listPendingReceipts()).toHaveLength(1);
+  });
+
+  it("treats a finalized error as terminal and reports the fee", async () => {
+    const { api, transport, log } = setupWrite();
+    const error = {
+      ProcessedWithError: {
+        deployError: "deliberate failure",
+        block: { blockHash: "block-err", blockNumber: 5 },
+      },
+    } as const;
+    transport.statusQueue = [error, error];
+    await expect(api.addMember("rho:id:p", member)).rejects.toBeInstanceOf(
+      DeployFailed,
+    );
+    expect(log.list()[0]).toMatchObject({ status: "failed", feeCharged: true });
+    expect(log.receiptFor("deploy-1")?.state).toBe("failed");
+  });
+
+  it("cannot settle a terminal result on another genesis", async () => {
+    const { api, transport, log } = setupWrite();
+    transport.genesisValues = ["g1", "g2"];
+    await expect(api.addMember("rho:id:p", member)).rejects.toBeInstanceOf(
+      StillUnknown,
+    );
+    expect(log.list()[0]?.status).toBe("pending");
+    expect(log.listPendingReceipts()).toHaveLength(1);
+  });
+
+  it("keeps an ambiguous admission pending after one POST", async () => {
+    const { api, transport, log } = setupWrite();
+    transport.submitError = new DeployRejected("gateway unavailable", 503, false);
+    transport.statusReply = { NotProcessed: { status: "Block not yet available" } };
+    await expect(api.addMember("rho:id:p", member)).rejects.toBeInstanceOf(
+      ProcessedTimeout,
+    );
+    expect(transport.submitted).toHaveLength(1);
+    expect(log.list()[0]?.status).toBe("pending");
+    expect(log.listPendingReceipts()).toHaveLength(1);
+  });
+
+  it("clears a definite admission refusal", async () => {
+    const { api, transport, log } = setupWrite();
+    transport.submitError = new DeployRejected(
+      "Deploy signature is invalid.",
+      400,
+      true,
+    );
+    await expect(api.addMember("rho:id:p", member)).rejects.toBeInstanceOf(
+      DeployRejected,
+    );
+    expect(transport.submitted).toHaveLength(1);
+    expect(log.list()[0]?.status).toBe("failed");
+    expect(log.receiptFor("deploy-1")?.state).toBe("rejected");
+    expect(log.listPendingReceipts()).toHaveLength(0);
+  });
+
+  it("refuses to start the same action twice while it is pending", async () => {
+    const { api, transport, log } = setupWrite();
+    transport.submitError = new DeployRejected("gateway unavailable", 503, false);
+    transport.statusReply = { NotProcessed: { status: "Block not yet available" } };
+    await expect(api.addMember("rho:id:p", member)).rejects.toBeInstanceOf(
+      ProcessedTimeout,
+    );
+    const sent = transport.submitted.length;
+    transport.submitError = undefined;
+    await expect(api.addMember("rho:id:p", member)).rejects.toBeInstanceOf(
+      StillUnknown,
+    );
+    expect(transport.submitted).toHaveLength(sent);
+    expect(log.list()).toHaveLength(1);
+  });
+
+  it("checks a saved write by the same deploy id without submitting", async () => {
+    const { api, transport, log } = setupWrite();
+    const receipt = savedReceipt(log);
+    transport.genesis = "g1";
+    transport.statusReply = {
+      ProcessedWithSuccess: {
+        deployResult: [{ ok: true, values: [] }],
+        block: { blockHash: "block-1", blockNumber: 7 },
+      },
+    };
+    const result = await api.checkPending(receipt.deployId);
+    expect(result).toMatchObject({ deployId: "deploy-saved", state: "finalized" });
+    expect(transport.submitted).toHaveLength(0);
+    expect(log.receiptFor(receipt.deployId)?.state).toBe("finalized");
+  });
+
+  it("reports a recovered finalized error without throwing", async () => {
+    const { api, transport, log } = setupWrite();
+    const receipt = savedReceipt(log);
+    transport.genesis = "g1";
+    const error = {
+      ProcessedWithError: {
+        deployError: "deliberate failure",
+        block: { blockHash: "block-err", blockNumber: 5 },
+      },
+    } as const;
+    transport.statusQueue = [error, error];
+    const result = await api.checkPending(receipt.deployId);
+    expect(result.state).toBe("failed");
+    expect(result.blockHash).toBe("block-err");
+    expect(log.receiptFor(receipt.deployId)?.state).toBe("failed");
+  });
+
+  it("keeps a saved write pending when the chain has changed", async () => {
+    const { api, transport, log } = setupWrite();
+    const receipt = savedReceipt(log);
+    transport.genesis = "g2";
+    await expect(api.checkPending(receipt.deployId)).rejects.toBeInstanceOf(
+      StillUnknown,
+    );
+    expect(transport.submitted).toHaveLength(0);
+    expect(log.receiptFor(receipt.deployId)?.state).toBe("pending");
+  });
+
+  it("refuses to check a deploy id that has no saved receipt", async () => {
+    const { api } = setupWrite();
+    await expect(api.checkPending("missing")).rejects.toBeInstanceOf(ReceiptRefused);
   });
 });

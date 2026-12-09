@@ -51,6 +51,12 @@ vertices:
     component: component:coordination-factory
     state: coordinationState
     description: Anchored quantum-os room/poll outcome and signer set.
+  sure_escrow:
+    owner: r-sure
+    kind: cell
+    component: component:escrow-book
+    state: escrowState
+    description: Tier-0 fully collateralized escrow; a provider funds a contract-owned purse.
   slip:
     owner: r-sure
     kind: cell

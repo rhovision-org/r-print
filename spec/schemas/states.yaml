@@ -30,8 +30,8 @@ states:
       [proposalId, publicationId, publicationUri, writerId, writerDid, editorId,
        titleHash, briefHash, total, milestones, graceBlocks, disputeWindowBlocks,
        requireFactCheck, coverUri, coverStatus, coverAssetId, coverPerClaimLimit,
-       coverAggregateRemaining, coverInsured, status, escrowUri, createdAtHeight,
-       ops, schemaVersion]
+       coverAggregateRemaining, coverInsured, coverTier, coverTarget, coverFunded,
+       coverExpiryHeight, status, escrowUri, createdAtHeight, ops, schemaVersion]
     properties:
       proposalId: {type: string}
       publicationId: {type: string}
@@ -52,6 +52,10 @@ states:
       coverPerClaimLimit: {type: int}
       coverAggregateRemaining: {type: int}
       coverInsured: {type: string}
+      coverTier: {type: string}
+      coverTarget: {type: int}
+      coverFunded: {type: int}
+      coverExpiryHeight: {type: int}
       status: {type: string}
       escrowUri: {type: string}
       createdAtHeight: {type: int}
@@ -63,7 +67,8 @@ states:
     doc_heading: commissionEscrowState
     required:
       [escrowId, proposalId, publicationId, publicationUri, writerId, writerDid,
-       editorId, funderId, assetId, purseUri, total, milestones, graceBlocks,
+       editorId, funderId, assetId, purseUri, coverUri, coverTier, coverTarget,
+       coverFunded, coverExpiryHeight, total, milestones, graceBlocks,
        disputeWindowBlocks, hardDeadlineHeight, paidWriter, refundedFunder, fee,
        status, dispute, nonce, ops, schemaVersion]
     properties:
@@ -77,6 +82,11 @@ states:
       funderId: {type: string}
       assetId: {type: string}
       purseUri: {type: string}
+      coverUri: {type: string}
+      coverTier: {type: string}
+      coverTarget: {type: int}
+      coverFunded: {type: int}
+      coverExpiryHeight: {type: int}
       total: {type: int}
       milestones: {type: list}
       graceBlocks: {type: int}

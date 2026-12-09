@@ -8,7 +8,7 @@ SIBLINGS_DIR ?= ..
 RGEN_DIR ?= $(abspath $(SIBLINGS_DIR)/RGen)
 RSURE_DIR ?= $(abspath $(SIBLINGS_DIR)/RSure)
 KEYFILE ?= $(abspath .devnet/keys.json)
-SIBLING_SUITES = cover,knowledge
+SIBLING_SUITES = cover,cover_escrow,knowledge
 RPRINT_SIBLINGS ?= 0
 
 # Make every recipe and its Python children use the same absolute checkout. CI sets
@@ -31,6 +31,7 @@ export RPRINT_SIBLINGS_DIR := $(abspath $(SIBLINGS_DIR))
         client-lint client-test client-wasm client-wasm-pack client-wasm-node \
         client-wasm-smoke client-live cli-live wasm-build client-check \
         web-install web-test web-build web-e2e-install web-e2e-fixture web-e2e-live \
+        web-e2e-release-acceptance \
         siblings-venv siblings-install install-with-siblings sibling-fixture \
         sibling-suites sibling-suites-strict siblings-campaign
 
@@ -284,6 +285,12 @@ web-e2e-fixture:
 web-e2e-live: client-wasm-pack
 	RPRINT_E2E_LIVE=1 RPRINT_NODE=$(NODE) RPRINT_REPO=$(abspath .) \
 		npm --prefix web run test:e2e:live
+
+# Pinned release acceptance. PIN is required; the runner refuses an incomplete
+# pin with exit code 2 before it starts a server or sends a deploy.
+web-e2e-release-acceptance: client-wasm-pack
+	@test -n "$(PIN)" || { echo "set PIN=/path/to/release-candidate.json"; exit 2; }
+	python3 tools/release_acceptance.py --pin $(PIN)
 
 wasm-build: client-wasm-pack
 

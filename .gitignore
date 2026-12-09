@@ -7,6 +7,11 @@ deployments/*.json
 .pytest_cache/
 .DS_Store
 
+# External sibling and node checkouts used by the devnet and release workflows
+/rnode-rust/
+/rholo/
+/siblings/
+
 # mdBook build output
 /docs/book/
 /contracts/metrics-current.json

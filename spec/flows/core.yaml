@@ -156,6 +156,16 @@ rules:
     status: implemented
     lean: RPrint.cover_attach_requires_active_policy
     lean_status: proved-conformance
+  - id: C-escrow-cover
+    arm: 'CommissionProposal@"attachEscrowCover"'
+    source: contracts/src/deploy/20_commission.rho
+    cell: CommissionProposal
+    guard_eq: RPrint.escrowCoverAttach_guard_eq
+    suite: harness/unit_cover_escrow.py
+    status: implemented
+    lean: RPrint.escrowCoverAttach_guard_eq
+    lean_status: modeled
+    note: the funded-escrow fact is a boundary read; the shallow guard carries the conjunction
   - id: E-submit
     arm: 'CommissionEscrow@"submit"'
     source: contracts/src/deploy/21_commission_escrow.rho
@@ -348,6 +358,18 @@ rules:
     status: implemented
     lean_status: assumption
     note: policy membership is a boundary read over the pinned r-sure policy book
+  - id: S-escrow
+    arm: 'RsureAdapter@"escrow"'
+    source: contracts/src/deploy/06_rsure.rho
+    status: implemented
+    lean_status: assumption
+    note: Tier-0 escrow info is a boundary read over the pinned r-sure Escrow
+  - id: S-escrow-membership
+    arm: 'RsureAdapter@"escrowMembership"'
+    source: contracts/src/deploy/06_rsure.rho
+    status: implemented
+    lean_status: assumption
+    note: EscrowBook("verify") replies a bare Boolean, mapped to (true, Nil) or (false, "escrow membership")
   - id: Q-record
     arm: 'CoordinationRecord@"record"'
     source: contracts/src/deploy/33_coordination_cell.rho

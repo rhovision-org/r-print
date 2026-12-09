@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create real r-sure policies for the sibling fixture.
+"""Create real r-sure policies and Tier-0 escrows for the sibling fixture.
 
 Run from the r-sure checkout with its harness on `sys.path`. Prints one
 `SIBLING_RESULT <json>` line. The r-print orchestrator runs this in a subprocess so
@@ -19,7 +19,55 @@ RSure = SIBLINGS / "RSure"
 sys.path.insert(0, str(RSure / "harness"))
 
 import actors  # noqa: E402
+import placement_fixture as F  # noqa: E402
 from placement_fixture import bound  # noqa: E402
+
+
+def escrow_fixture() -> dict:
+    """Create one funded and one open escrow insured to the publication treasury."""
+    actors.ensure_vault("business")
+    insured = actors.ensure_account("business")
+    actors.ensure_vault("deployer")
+    actors.ensure_account("deployer")
+    actors.ensure_funds("deployer", 5_000)
+    book = actors.resolve("component:escrow-book")
+    now = actors.block_height()
+
+    def create(target: int) -> tuple[str, str]:
+        req = {"insured": insured, "assetId": "REV", "target": target,
+               "expiryHeight": now + 10_000, "premium": 0,
+               "evidencePolicy": "optional"}
+        reply = actors.invoke(book, "create", f"*dId, {F._rl(req)}", key="deployer")
+        if not (isinstance(reply, tuple) and reply and reply[0] is True):
+            raise SystemExit(f"sibling_rsure: escrow create failed: {reply!r}")
+        return reply[1], reply[2]
+
+    escrow_id, escrow_uri = create(1_000)
+    funded_reply = actors.pay(escrow_uri, "fund", ["*dId", "$payment"], 1_000,
+                              key="deployer")
+    if funded_reply != (True, 1_000):
+        raise SystemExit(f"sibling_rsure: escrow fund failed: {funded_reply!r}")
+    info = actors.invoke(escrow_uri, "info")[1]
+    if info.get("status") != "funded":
+        raise SystemExit(f"sibling_rsure: escrow not funded: {info!r}")
+
+    _, open_uri = create(1_000)
+    open_info = actors.invoke(open_uri, "info")[1]
+    if open_info.get("status") != "open":
+        raise SystemExit(f"sibling_rsure: open escrow is {open_info.get('status')!r}")
+
+    return {
+        "escrowId": escrow_id,
+        "escrowUri": escrow_uri,
+        "escrowStatus": info.get("status"),
+        "escrowInsured": info.get("insured"),
+        "escrowAssetId": info.get("assetId"),
+        "escrowTarget": info.get("target"),
+        "escrowFunded": info.get("funded"),
+        "escrowExpiryHeight": info.get("expiryHeight"),
+        "unfundedEscrowUri": open_uri,
+        "unfundedEscrowStatus": open_info.get("status"),
+    }
 
 
 def main() -> int:
@@ -46,6 +94,7 @@ def main() -> int:
         "slipStatus": slip.get("status"),
         "slipPremium": slip.get("premium"),
     }
+    result.update(escrow_fixture())
     print("SIBLING_RESULT " + json.dumps(result, sort_keys=True))
     return 0
 

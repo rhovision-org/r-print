@@ -81,6 +81,15 @@ edges:
     source: contracts/src/deploy/20_commission.rho
     status: implemented
 
+  - id: covers-tier0
+    verb: coversTier0
+    from: sure_escrow
+    to: commission
+    kind: call
+    arms: [CommissionProposal.attachEscrowCover, RsureAdapter.escrow, RsureAdapter.escrowMembership]
+    source: contracts/src/deploy/20_commission.rho
+    status: implemented
+
   - id: funds-slip
     verb: funds
     from: account

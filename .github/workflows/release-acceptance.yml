@@ -1,0 +1,142 @@
+name: release-acceptance
+
+# Pinned artifact acceptance. Dispatch only: this builds a node image, starts a
+# fresh loopback devnet and runs one recovery test with zero retries. It is not
+# a push gate and its result is local fixture evidence, not public authorization.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "r-print candidate ref"
+        required: true
+        default: main
+      node_ref:
+        description: "rchain-rust node source commit"
+        required: true
+        default: e2d073dcd02f1e560ccb84749937138a1e184b0b
+
+concurrency:
+  group: release-acceptance
+  cancel-in-progress: false
+
+jobs:
+  pinned:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/checkout@v4
+        with:
+          repository: rchain-community/rchain-rust
+          ref: ${{ inputs.node_ref }}
+          path: rnode-rust
+      - uses: actions/checkout@v4
+        with:
+          repository: rhovision-org/r-cash
+          ref: 49b441dea4f5561992387ed670ab263fcd5dd164
+          path: rholo
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.95.0"
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: taiki-e/install-action@wasm-pack
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build the node image and the r-cash CLI
+        run: |
+          (cd rnode-rust && tools/devnet.sh build)
+          cargo build --manifest-path rholo/Cargo.toml -p rcash-cli
+
+      - run: make venv
+      - name: Start the disposable devnet and install r-print
+        env:
+          RCASH_DIR: ${{ github.workspace }}/rholo
+          RHOLO_DIR: ${{ github.workspace }}/rnode-rust
+        run: |
+          make -C rholo venv
+          make devnet-up
+          make rcash-keys
+          make rcash-bootstrap
+          make keys
+          make install NODE=http://127.0.0.1:40403
+
+      - name: Build the pinned frontend
+        run: |
+          npm ci --prefix web --no-audit --no-fund
+          make client-wasm-pack
+          RPRINT_BUILD_SHA="$(git rev-parse HEAD)" npm --prefix web run build
+
+      - name: Generate the release candidate pin
+        env:
+          RCASH_DIR: ${{ github.workspace }}/rholo
+          RHOLO_DIR: ${{ github.workspace }}/rnode-rust
+        run: |
+          set -euo pipefail
+          container="$(docker ps --filter publish=40403 --format '{{.Names}}' | head -1 || true)"
+          if [ -z "$container" ]; then
+            container="$(docker ps --format '{{.Names}} {{.Ports}}' | awk '/40403/{print $1; exit}')"
+          fi
+          test -n "$container"
+          binary_path="$(docker exec "$container" sh -c 'command -v rnode || find / -name rnode -type f 2>/dev/null | head -1')"
+          test -n "$binary_path"
+          binary_sha="$(docker exec "$container" sha256sum "$binary_path" | awk '{print $1}')"
+          status="$(curl -fsS http://127.0.0.1:40403/api/v1/status)"
+          genesis="$(curl -fsS http://127.0.0.1:40403/api/blocks/0/0 | jq -er '.[] | select(.blockNumber == 0) | .blockHash')"
+          jq -n \
+            --arg candidate "r-print $(git rev-parse --short HEAD)" \
+            --arg frontend_source "$(git rev-parse HEAD)" \
+            --arg frontend_build "$(jq -r .build web/dist/version.json)" \
+            --arg frontend_index "$(sha256sum web/dist/index.html | cut -d ' ' -f1)" \
+            --arg frontend_wasm "$(sha256sum web/dist/wasm/rprint_wasm_bg.wasm | cut -d ' ' -f1)" \
+            --arg node_source "$(git -C rnode-rust rev-parse HEAD)" \
+            --arg node_served "$(jq -r .version.node <<<"$status")" \
+            --arg node_binary_path "$binary_path" \
+            --arg node_binary_sha "$binary_sha" \
+            --arg network "$(jq -r .networkId <<<"$status")" \
+            --arg shard "$(jq -r .shardId <<<"$status")" \
+            --arg genesis "$genesis" \
+            '{schema:"rprint.release-candidate/v1",candidate:$candidate,
+              frontend:{sourceSha:$frontend_source,build:$frontend_build,
+                        indexHtmlSha256:$frontend_index,wasmSha256:$frontend_wasm},
+              node:{sourceSha:$node_source,servedVersion:$node_served,
+                    binaryPath:$node_binary_path,binarySha256:$node_binary_sha,
+                    networkId:$network,shardId:$shard,genesisBlockHash:$genesis,devMode:true},
+              endpoint:{baseUrl:"http://127.0.0.1:41404",nodeUrl:"http://127.0.0.1:40403",loopback:true}}' \
+            > "$RUNNER_TEMP/release-candidate.json"
+          cat "$RUNNER_TEMP/release-candidate.json"
+          echo "RPRINT_NODE_CONTAINER=$container" >> "$GITHUB_ENV"
+
+      - name: Install Playwright Chromium
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+
+      - name: Pinned browser release acceptance (no retries)
+        run: |
+          set -euo pipefail
+          python3 tools/release_acceptance.py --self-test
+          make web-e2e-release-acceptance PIN="$RUNNER_TEMP/release-candidate.json"
+          test -s deployments/release-acceptance-results.json
+          jq -e '.pass == true' deployments/release-acceptance-results.json
+
+      - name: Preserve pinned acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pinned-release-acceptance
+          path: |
+            ${{ runner.temp }}/release-candidate.json
+            deployments/release-acceptance-results.json
+            web/test-results/
+            web/playwright-report/
+          if-no-files-found: error
+          retention-days: 14

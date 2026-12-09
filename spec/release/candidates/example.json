@@ -1,0 +1,24 @@
+{
+  "schema": "rprint.release-candidate/v1",
+  "candidate": "example-only-not-a-real-build",
+  "frontend": {
+    "sourceSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "build": "aaaaaaa",
+    "indexHtmlSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  },
+  "node": {
+    "sourceSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "servedVersion": "rholo node 0.1.0 (bbbbbbb)",
+    "binaryPath": "/usr/local/bin/rnode",
+    "binarySha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "networkId": "testnet",
+    "shardId": "/root",
+    "genesisBlockHash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "devMode": true
+  },
+  "endpoint": {
+    "baseUrl": "http://127.0.0.1:41404",
+    "nodeUrl": "http://127.0.0.1:40403",
+    "loopback": true
+  }
+}

@@ -210,8 +210,8 @@ browser_e2e:
   node: "rholo node 0.1.0 (5b9685eca38250a9f0d81fb3da2f410328721aec)"
   fixture:
     projects: 2
-    tests: 28
-    scope: "all 12 routes, all 34 write methods (35 form instances), settings, catalogue, keystore, deploy history, mobile smoke; /api and /wasm blocked"
+    tests: 30
+    scope: "all 12 routes, all 34 write methods (35 form instances), settings, catalogue, keystore, deploy history, pending-receipt display, mobile smoke; /api and /wasm blocked"
   live:
     steps: 18
     finalized_deploys: 14
@@ -229,6 +229,21 @@ browser_e2e:
     refused_deploys: 1
     suites_passing: 18
   not_covered: "browser-side r-sure and r-gen roots, public testnet, multi-validator finality; browser writes are a representative path, and all 34 client writes are live-tested through the Node client or the CLI"
+client_write_safety:
+  recorded: 2026-12-09
+  canonical: "docs/reference/client-write-safety.md"
+  vitest: {tests: 208, scope: "receipt-before-POST, fail-closed storage, definite vs ambiguous admission, 503-only polling, included-unfinalized, same-block settlement, different block, finalized error, genesis mismatch, recovery"}
+  fixture: {tests: 30, scope: "pending-receipt row, unreadable-receipt refusal; /api and /wasm blocked"}
+  live_recovery:
+    status: not_run
+    evidence: "deployments/browser-e2e-recovery.json"
+    scope: "lost HTTP response recovered by the saved deploy id after a reload; exactly one POST; same-block result; is-finalized true"
+  pinned_release:
+    status: not_run
+    pin_schema: "spec/release-candidate.schema.json"
+    evidence: "deployments/release-acceptance-results.json"
+    scope: "frontend source/artifact digests, node source/binary digest, network/shard/genesis, devMode and loopback pins verified before one zero-retry recovery test"
+  not_covered: "public testnet, multi-validator finality; the live recovery and pinned release runs are owed until their artifacts exist at the cited head"
 formal_model: "See the M13 and M15 milestone blocks and docs/reference/verification.md; those carry the current measured counts."
 surfaces:
   r_sure_cover: "CommissionProposal.attachCover verifies active status, insured and asset; single-assignment; disabled by default"

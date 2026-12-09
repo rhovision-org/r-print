@@ -68,6 +68,6 @@ commit is `49b441dea4f5561992387ed670ab263fcd5dd164`; the asset is REV.
 
 `configs/rgen.json` pins r-gen `bcc840c25e334048bef390823a21aaf7e209d15b` and lists the
 required components. `configs/rsure.json` pins r-sure
-`0da5d0436e5f33eec3de20adb887ece4b1edcad3` and lists the required components. Both are
-`enabled: false` by default. Enabling one requires its root manifest on the same devnet; a
+`3d002a9e013457ad1799b8b4b4c115b4e93d8629` and lists the required components, including
+`component:escrow-book` (the Tier-0 escrow). Both are `enabled: false` by default. Enabling one requires its root manifest on the same devnet; a
 disabled adapter returns `(false, "disabled")`.

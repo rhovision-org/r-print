@@ -90,6 +90,10 @@ Authority order: `contracts/src` and the static gates > `spec/` > `docs/` > this
 - **r-gen values are `Uri`.** A KAsset/Claim/Provenance state field is a Rholang `Uri`, not a
   String. Normalise with `.toString()` before comparing it to a client-supplied `rho:id:`
   string; otherwise the comparison is always false.
+- **The r-sure escrow book stores `Uri` values too.** `EscrowBook("verify", "rho:id:…")`
+  compares a stored `Uri` to a `String` and always refuses. Look the entry up by the escrow's
+  own id (`EscrowBook("escrow", id)`) and normalise the result with `.toString()`;
+  `RsureAdapter("escrowMembership")` does this.
 - **Credential lifecycle.** Read `Credential("get")` for `status` and `expiresAt`. The
   factory `verify` arm returns the issuance record, which carries neither field.
 - **Subprocess fixtures.** Never import a sibling harness in-process; `actors`, `deploy` and
@@ -115,6 +119,24 @@ Authority order: `contracts/src` and the static gates > `spec/` > `docs/` > this
 - **Retry rule.** An ambiguous submit keeps the same op id and preferably polls the deploy id
   or re-POSTs the same signed body; never use a fresh op id. A new op id requires confirming
   the first had no effect.
+- **Receipt before POST.** Persist the signed deploy id, op id and chain identity (node,
+  network, shard, best-effort genesis) and read it back before `submit`. If the browser
+  cannot keep it, send nothing: `ReceiptRefused` is a failure, not a warning. A malformed or
+  unreadable receipt is also a refusal; never guess a deploy id or chain.
+- **Admission.** Only the pinned node's 400 messages (invalid signature, wrong shardId, phlo
+  price, validAfter) clear a receipt as definite. A timeout, 503, network error, duplicate,
+  409 or opaque 400 is ambiguous and keeps it. Duplicate admission is accepted.
+- **Finality and block identity.** An inclusion is provisional. Present success or a failure
+  only after that block finalizes, then re-read `deploy-status` and require the same variant
+  and `blockHash`; decode the fresh result, not the first one. A finalized error is terminal
+  and its fee was charged. A changed genesis, network or shard keeps the receipt pending.
+- **Recovery is read-only.** `checkPending` polls the saved deploy id, waits for finality and
+  re-reads the exact block; it never signs or resubmits. While a pending receipt has the same
+  `dedupeKey`, a new write is refused before signing.
+- **Release pins.** A release claim needs an explicit candidate pin (frontend source and
+  artifact digests, node source and binary digest, network/shard/genesis, loopback and
+  devMode) plus `deployments/release-acceptance-results.json` from that head. An older
+  artifact is not evidence for a newer head.
 - **Multisig.** Fetch the payload from the deployed `Codec`; sign it with one temporary wallet
   per signer; never hold two secrets at once. The contract counts distinct keys.
 - **Fixture default.** Tests, CI and the book must work with no node. Live mode is opt-in.
@@ -228,6 +250,13 @@ make check-graph     # named integration vertices and edges
 - Do not claim the live browser journey passed unless
   `deployments/browser-e2e-results.json` records a pass and the CI job uploaded the
   Playwright report. The fixture browser suite is not a live run.
+- A client write-safety change updates `docs/reference/client-write-safety.md`, adds the
+  matching vitest/fixture case, and tests both the definite and ambiguous admission branches.
+  A stalled write is never reported finalized.
+- Do not claim the pinned release acceptance passed unless
+  `deployments/release-acceptance-results.json` says `pass: true` for the current head and
+  candidate pin, and the CI job uploaded the evidence. A previous run's artifact is not
+  evidence for a new head.
 - Capability-valued `Payments` arms (`accountOf`, `depositFacet`, `refundPayment`) and
   installer `PrintRoot`/`PrintAdmin` writes are not standalone browser operations. They are
   print-only or operator surfaces.
@@ -258,3 +287,6 @@ make check-graph     # named integration vertices and edges
   not.
 - An audit claim needs `spec/audit/findings.yaml`, its close-out row and the red-team result.
   Never call the internal review an audit or an independent sign-off.
+- A client write-safety claim names its layer (vitest, fixture, live recovery or pinned
+  release) and the matching artifact. `not_run` is not a pass; a stale artifact is not
+  evidence for the current head.

@@ -254,5 +254,6 @@ namespace RPrint
 #print axioms RPrint.coordination_factory_create_refuses_reuse
 #print axioms RPrint.coordinationRecord_guard_eq
 #print axioms RPrint.coordinationFactoryCreate_guard_eq
+#print axioms RPrint.escrowCoverAttach_guard_eq
 
 end RPrint

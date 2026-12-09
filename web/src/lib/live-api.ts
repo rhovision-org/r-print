@@ -8,16 +8,25 @@
  */
 
 import type { RprintApi } from "./api";
-import type { DeployLog } from "./deploy-log";
+import type { DeployLog, DeployRecord } from "./deploy-log";
+import {
+  RECEIPT_VERSION,
+  ReceiptRefused,
+  type DeployChainIdentity,
+  type DeployReceipt,
+} from "./deploy-receipt";
 import { LiveExtras, type PayloadResult } from "./live-extras";
 import { bytesValue } from "./op";
 import {
   ConfigError,
   DecodeError,
   DeployFailed,
+  DeployRejected,
   ProcessedTimeout,
+  StillUnknown,
   waitFinalized,
   waitProcessed,
+  type DeployStatus,
   type NodeTransport,
   type NodeStatus,
 } from "./node-client";
@@ -51,6 +60,8 @@ import type {
   Milestone,
   MilestoneActionInput,
   NetworkStatus,
+  PendingCheckResult,
+  PendingRecovery,
   ProposeCommissionInput,
   ProposalState,
   PublicationState,
@@ -77,7 +88,7 @@ export interface LiveApiOptions {
   log: DeployLog;
 }
 
-export class LiveApi implements RprintApi, AccountFunding {
+export class LiveApi implements RprintApi, AccountFunding, PendingRecovery {
   private readonly components = new Map<string, string>();
   private readonly bridge: WasmBridge;
   private readonly transport: NodeTransport;
@@ -369,6 +380,18 @@ export class LiveApi implements RprintApi, AccountFunding {
   ): Promise<Reply<null>> {
     return this.write("attachCover", {
       op: "attachCover",
+      proposalUri: uri,
+      opId: input.opId,
+      coverUri: input.coverUri,
+    }, uri);
+  }
+
+  async attachEscrowCover(
+    uri: string,
+    input: { opId: string; coverUri: string },
+  ): Promise<Reply<null>> {
+    return this.write("attachEscrowCover", {
+      op: "attachEscrowCover",
       proposalUri: uri,
       opId: input.opId,
       coverUri: input.coverUri,
@@ -711,6 +734,50 @@ export class LiveApi implements RprintApi, AccountFunding {
     return { ok: true, values: decoded.values ?? [] };
   }
 
+  /** One look at a saved write. It never signs or submits. */
+  async checkPending(deployId: string): Promise<PendingCheckResult> {
+    const receipt = this.log.receiptFor(deployId);
+    if (!receipt) {
+      throw new ReceiptRefused("No saved write with that deploy id exists in this browser.");
+    }
+    await this.assertSameChain(receipt.chain);
+    const status = await waitProcessed(
+      this.transport,
+      deployId,
+      this.config.ambiguousTimeoutMs ?? 120_000,
+    ).catch((error) => {
+      if (error instanceof ProcessedTimeout) {
+        throw new StillUnknown(
+          "The node has not reported this deploy yet. Keep the receipt and check again later.",
+        );
+      }
+      throw error;
+    });
+    try {
+      await this.awaitSettlement(receipt, status);
+    } catch (error) {
+      if (!(error instanceof DeployFailed)) throw error;
+      const failed = this.log.receiptFor(deployId) ?? receipt;
+      return {
+        deployId,
+        state: "failed",
+        blockHash: failed.inclusion?.blockHash,
+        blockNumber: failed.inclusion?.blockNumber,
+        error: error.message,
+      };
+    }
+    const settled = this.log.receiptFor(deployId) ?? receipt;
+    return {
+      deployId,
+      state: settled.state === "rejected" ? "failed" : settled.state,
+      blockHash: settled.inclusion?.blockHash,
+      blockNumber: settled.inclusion?.blockNumber,
+      reply: settled.reply,
+      reason: settled.reason,
+      error: settled.error,
+    };
+  }
+
   private async write<T>(
     method: string,
     request: unknown,
@@ -720,10 +787,20 @@ export class LiveApi implements RprintApi, AccountFunding {
     if (!this.bridge.isUnlocked()) throw new WalletLockedError(method);
     const requestRecord = asRecord(request);
     const opId = typeof requestRecord.opId === "string" ? requestRecord.opId : undefined;
+    const dedupeKey = this.dedupeKey(method, target, requestRecord);
+    this.assertNoPending(dedupeKey);
     const logId = this.log.begin({ method, target, opId });
+    let receipt: DeployReceipt | undefined;
+    let submitted = false;
     try {
+      // One status read supplies the tip and the chain identity. Genesis is
+      // read before signing; a node without the route falls back to network and
+      // shard, which the pinned release runner later refuses.
+      const status = await this.transport.status();
+      const tip = status.latestBlockNumber;
+      if (typeof tip !== "number") throw new DecodeError("status has no latestBlockNumber");
+      const chain = await this.chainIdentityFromStatus(status);
       const term = this.bridge.buildTerm(request);
-      const tip = await this.transport.height();
       const options: SignOptions = {
         validAfter: tip,
         phloLimit: this.config.phloLimit,
@@ -731,65 +808,362 @@ export class LiveApi implements RprintApi, AccountFunding {
         shard: this.config.shardId,
       };
       const signed = this.bridge.signDeploy(term, options);
-      this.log.update(logId, { deployId: signed.deployId });
-      await this.transport.submit(signed.body);
-      const status = await waitProcessed(
+      receipt = {
+        schema: RECEIPT_VERSION,
+        recordId: logId,
+        deployId: signed.deployId,
+        signature: signed.deployId,
+        signedBody: signed.body,
+        method,
+        target,
+        dedupeKey,
+        opId,
+        signedAt: Date.now(),
+        chain,
+        state: "pending",
+      };
+      // The receipt must be durable before anything leaves the browser.
+      this.log.saveReceipt(receipt);
+      this.log.update(logId, {
+        deployId: signed.deployId,
+        receiptState: "pending",
+        chain,
+      });
+      submitted = true;
+      try {
+        await this.transport.submit(signed.body);
+      } catch (error) {
+        if (error instanceof DeployRejected && error.definite) {
+          this.settleReceipt(receipt, "rejected", { error: error.message }, {
+            status: "failed",
+            error: error.message,
+          });
+          throw error;
+        }
+        // An ambiguous refusal may still have been carried. Watch the same id.
+        this.log.update(logId, { error: describe(error) });
+        const watched = await waitProcessed(
+          this.transport,
+          signed.deployId,
+          this.config.ambiguousTimeoutMs ?? 120_000,
+        );
+        return (await this.awaitSettlement(receipt, watched, map)) as Reply<T>;
+      }
+      const processed = await waitProcessed(
         this.transport,
         signed.deployId,
         this.config.processedTimeoutMs,
       );
-      if ("ProcessedWithError" in status) {
-        const failure = new DeployFailed(
-          status.ProcessedWithError.deployError,
-          status.ProcessedWithError.block,
-        );
-        this.log.update(logId, {
-          status: "failed",
-          blockHash: status.ProcessedWithError.block.blockHash,
-          blockNumber: status.ProcessedWithError.block.blockNumber,
-          error: failure.message,
-        });
-        throw failure;
-      }
-      if ("NotProcessed" in status) {
-        throw new ProcessedTimeout(signed.deployId, status.NotProcessed.status);
-      }
-      const success = status.ProcessedWithSuccess;
-      this.log.update(logId, {
-        blockHash: success.block.blockHash,
-        blockNumber: success.block.blockNumber,
-      });
-      await waitFinalized(
-        this.transport,
-        signed.deployId,
-        success.block.blockHash,
-        this.config.finalityTimeoutMs,
-      );
-      const decoded: DecodedReply = success.deployResult.length
-        ? this.bridge.decodeReply(success.deployResult[0])
-        : { ok: true, values: [] };
-      if (!decoded.ok) {
-        this.log.update(logId, {
-          status: "refused",
-          reason: decoded.reason ?? "refused",
-        });
-        return { ok: false, reason: decoded.reason ?? "refused" };
-      }
-      const values = decoded.values ?? [];
-      const value = map ? map(values) : (null as T);
-      this.log.update(logId, {
-        status: "finalized",
-        reply: values,
-      });
-      return { ok: true, value };
+      return (await this.awaitSettlement(receipt, processed, map)) as Reply<T>;
     } catch (error) {
-      this.log.update(logId, {
-        status: error instanceof DeployFailed ? "failed" : "pending",
-        error: error instanceof Error ? error.message : String(error),
-      });
+      this.failWrite(logId, receipt, error, submitted);
       throw error;
     }
   }
+
+  private dedupeKey(
+    method: string,
+    target: string,
+    request: Record<string, unknown>,
+  ): string {
+    for (const field of [
+      "publicationId",
+      "articleId",
+      "editionId",
+      "coordinationId",
+      "proposalId",
+      "memberId",
+      "milestoneId",
+    ]) {
+      const value = request[field];
+      if (typeof value === "string" && value) return `${method}:${target}#${field}=${value}`;
+    }
+    return `${method}:${target}`;
+  }
+
+  /** Refuse to start the same action again while an earlier one may still land. */
+  private assertNoPending(dedupeKey: string): void {
+    for (const entry of this.log.listPendingReceipts()) {
+      const saved = entry.receipt;
+      if (!saved) continue;
+      const key = saved.dedupeKey ?? `${saved.method}:${saved.target}`;
+      if (key === dedupeKey) {
+        throw new StillUnknown(
+          `A ${saved.method} for this target is still waiting for finality. Check its saved deploy id in Deploy result instead of sending another.`,
+        );
+      }
+    }
+  }
+
+  private async chainIdentityFromStatus(status: NodeStatus): Promise<DeployChainIdentity> {
+    const networkId = str(status.networkId);
+    const shardId = str(status.shardId);
+    if (!networkId || !shardId) {
+      throw new DecodeError("the node did not report its network and shard");
+    }
+    const genesis = this.transport.genesisBlockHash
+      ? await this.transport.genesisBlockHash()
+      : null;
+    return {
+      nodeUrl: this.config.nodeUrl,
+      networkId,
+      shardId,
+      genesisBlockHash: genesis,
+      identitySource: genesis ? "genesis" : "status",
+    };
+  }
+
+  private async assertSameChain(expected: DeployChainIdentity): Promise<void> {
+    const status = await this.transport.status();
+    const current = await this.chainIdentityFromStatus(status);
+    const trim = (url: string) => url.replace(/\/+$/, "");
+    if (trim(current.nodeUrl) !== trim(expected.nodeUrl)) {
+      throw new StillUnknown("This saved write belongs to a different node.");
+    }
+    if (current.networkId !== expected.networkId || current.shardId !== expected.shardId) {
+      throw new StillUnknown("The node now reports a different network or shard.");
+    }
+    if (expected.genesisBlockHash) {
+      if (!current.genesisBlockHash) {
+        throw new StillUnknown(
+          "This node cannot verify the deploy's original chain. Keep the receipt and check the original network.",
+        );
+      }
+      if (current.genesisBlockHash.toLowerCase() !== expected.genesisBlockHash.toLowerCase()) {
+        throw new StillUnknown("The node now reports a different genesis block.");
+      }
+    }
+  }
+
+  private async awaitSettlement(
+    receipt: DeployReceipt,
+    status: DeployStatus,
+    map?: (values: unknown[]) => unknown,
+  ): Promise<Reply<unknown>> {
+    const deployId = receipt.deployId;
+    if ("NotProcessed" in status) {
+      throw new ProcessedTimeout(deployId, status.NotProcessed.status);
+    }
+    if (!("ProcessedWithError" in status) && !("ProcessedWithSuccess" in status)) {
+      throw new StillUnknown(
+        "The node returned an unrecognized deploy status. Keep the receipt and check again.",
+      );
+    }
+    if ("ProcessedWithError" in status) {
+      const block = status.ProcessedWithError.block;
+      const inclusion = {
+        blockHash: block.blockHash,
+        blockNumber: block.blockNumber,
+        variant: "error" as const,
+      };
+      this.markIncluded(receipt, inclusion);
+      await waitFinalized(
+        this.transport,
+        deployId,
+        block.blockHash,
+        this.config.finalityTimeoutMs,
+      );
+      const fresh = await this.statusAfterFinality(deployId, "error", block.blockHash);
+      await this.assertSameChain(receipt.chain);
+      const failure = new DeployFailed(
+        status.ProcessedWithError.deployError,
+        fresh.ProcessedWithError.block,
+      );
+      this.settleReceipt(
+        receipt,
+        "failed",
+        { inclusion, error: failure.message },
+        {
+          status: "failed",
+          blockHash: block.blockHash,
+          blockNumber: block.blockNumber,
+          inclusion,
+          error: failure.message,
+          feeCharged: true,
+        },
+      );
+      throw failure;
+    }
+    const success = status.ProcessedWithSuccess;
+    const inclusion = {
+      blockHash: success.block.blockHash,
+      blockNumber: success.block.blockNumber,
+      variant: "success" as const,
+    };
+    this.markIncluded(receipt, inclusion);
+    await waitFinalized(
+      this.transport,
+      deployId,
+      success.block.blockHash,
+      this.config.finalityTimeoutMs,
+    );
+    // Read the result from the exact inclusion block that finalized. The first
+    // status read is provisional and must not answer for another block.
+    const fresh = await this.statusAfterFinality(
+      deployId,
+      "success",
+      success.block.blockHash,
+    );
+    await this.assertSameChain(receipt.chain);
+    const finalized = fresh.ProcessedWithSuccess;
+    const decoded: DecodedReply = finalized.deployResult.length
+      ? this.bridge.decodeReply(finalized.deployResult[0])
+      : { ok: true, values: [] };
+    if (!decoded.ok) {
+      const reason = decoded.reason ?? "refused";
+      this.settleReceipt(receipt, "refused", { inclusion, reason }, {
+        status: "refused",
+        blockHash: inclusion.blockHash,
+        blockNumber: inclusion.blockNumber,
+        inclusion,
+        reason,
+      });
+      return { ok: false, reason };
+    }
+    const values = decoded.values ?? [];
+    const value = map ? map(values) : null;
+    this.settleReceipt(receipt, "finalized", { inclusion, reply: values }, {
+      status: "finalized",
+      blockHash: inclusion.blockHash,
+      blockNumber: inclusion.blockNumber,
+      inclusion,
+      reply: values,
+    });
+    return { ok: true, value };
+  }
+
+  private async statusAfterFinality(
+    deployId: string,
+    variant: "success",
+    blockHash: string,
+  ): Promise<Extract<DeployStatus, { ProcessedWithSuccess: unknown }>>;
+  private async statusAfterFinality(
+    deployId: string,
+    variant: "error",
+    blockHash: string,
+  ): Promise<Extract<DeployStatus, { ProcessedWithError: unknown }>>;
+  private async statusAfterFinality(
+    deployId: string,
+    variant: "success" | "error",
+    blockHash: string,
+  ): Promise<DeployStatus> {
+    const fresh = await this.transport.deployStatus(deployId);
+    if (variant === "success") {
+      if (!("ProcessedWithSuccess" in fresh)) {
+        throw new StillUnknown(
+          "The node no longer reports the finalized inclusion block for this deploy. Keep the receipt and check again.",
+        );
+      }
+      if (fresh.ProcessedWithSuccess.block.blockHash !== blockHash) {
+        throw new StillUnknown(
+          "The node reported a different inclusion block than the one that finalized. Keep the receipt and check again.",
+        );
+      }
+      return fresh;
+    }
+    if (!("ProcessedWithError" in fresh)) {
+      throw new StillUnknown(
+        "The node no longer reports the finalized inclusion block for this deploy. Keep the receipt and check again.",
+      );
+    }
+    if (fresh.ProcessedWithError.block.blockHash !== blockHash) {
+      throw new StillUnknown(
+        "The node reported a different inclusion block than the one that finalized. Keep the receipt and check again.",
+      );
+    }
+    return fresh;
+  }
+
+  private markIncluded(
+    receipt: DeployReceipt,
+    inclusion: DeployReceipt["inclusion"],
+  ): void {
+    const updated = { ...receipt, inclusion };
+    try {
+      this.log.saveReceipt(updated);
+    } catch {
+      // The pending receipt is already durable; an inclusion note is not worth
+      // turning a landed deploy into a failure.
+    }
+    if (receipt.recordId) {
+      this.log.update(receipt.recordId, {
+        receiptState: "pending",
+        blockHash: inclusion?.blockHash,
+        blockNumber: inclusion?.blockNumber,
+        inclusion,
+      });
+    }
+  }
+
+  private settleReceipt(
+    receipt: DeployReceipt,
+    state: DeployReceipt["state"],
+    receiptPatch: Partial<DeployReceipt>,
+    recordPatch: Partial<DeployRecord>,
+  ): void {
+    const settled: DeployReceipt = {
+      ...receipt,
+      ...receiptPatch,
+      state,
+      settledAt: Date.now(),
+    };
+    try {
+      this.log.settleReceipt(settled);
+    } catch {
+      // The chain result is final. A storage failure must not turn it into an
+      // ambiguous submit; the old pending receipt lets a reload re-check.
+    }
+    if (receipt.recordId) {
+      this.log.update(receipt.recordId, { receiptState: state, ...recordPatch });
+    }
+  }
+
+  private failWrite(
+    logId: string,
+    receipt: DeployReceipt | undefined,
+    error: unknown,
+    submitted: boolean,
+  ): void {
+    const message = describe(error);
+    if (error instanceof DeployFailed) {
+      this.log.update(logId, {
+        status: "failed",
+        error: message,
+        receiptState: "failed",
+        feeCharged: true,
+      });
+      return;
+    }
+    if (error instanceof DeployRejected && error.definite) {
+      this.log.update(logId, {
+        status: "failed",
+        error: message,
+        receiptState: "rejected",
+      });
+      return;
+    }
+    if (!submitted) {
+      if (receipt) {
+        try {
+          this.log.removeReceipt(receipt.deployId);
+        } catch {
+          // The receipt was never durable or cannot be removed; the record
+          // still says nothing was sent.
+        }
+      }
+      this.log.update(logId, { status: "failed", error: message });
+      return;
+    }
+    this.log.update(logId, {
+      status: "pending",
+      error: message,
+      receiptState: "pending",
+    });
+  }
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 // ------------------------------------------------------------- mappers
@@ -930,6 +1304,7 @@ function proposal(raw: unknown): ProposalState {
   const value = asRecord(raw);
   const coverUri = str(value.coverUri);
   const coverStatus = str(value.coverStatus);
+  const coverTier = str(value.coverTier);
   return {
     proposalId: str(value.proposalId),
     publicationId: str(value.publicationId),
@@ -949,6 +1324,14 @@ function proposal(raw: unknown): ProposalState {
     createdAtHeight: num(value.createdAtHeight),
     ...(coverUri ? { coverUri } : {}),
     ...(coverStatus ? { coverStatus } : {}),
+    ...(coverTier ? { coverTier: coverTier as ProposalState["coverTier"] } : {}),
+    ...(coverTier === "escrow"
+      ? {
+          coverTarget: num(value.coverTarget),
+          coverFunded: num(value.coverFunded),
+          coverExpiryHeight: num(value.coverExpiryHeight),
+        }
+      : {}),
   };
 }
 
@@ -956,6 +1339,7 @@ function escrow(raw: unknown): EscrowState {
   const value = asRecord(raw);
   const dispute = asRecord(value.dispute);
   const coverUri = str(value.coverUri);
+  const coverTier = str(value.coverTier);
   return {
     escrowId: str(value.escrowId),
     proposalId: str(value.proposalId),
@@ -983,6 +1367,14 @@ function escrow(raw: unknown): EscrowState {
     },
     nonce: num(value.nonce),
     ...(coverUri ? { coverUri } : {}),
+    ...(coverTier ? { coverTier: coverTier as EscrowState["coverTier"] } : {}),
+    ...(coverTier === "escrow"
+      ? {
+          coverTarget: num(value.coverTarget),
+          coverFunded: num(value.coverFunded),
+          coverExpiryHeight: num(value.coverExpiryHeight),
+        }
+      : {}),
   };
 }
 

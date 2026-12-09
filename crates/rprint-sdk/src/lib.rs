@@ -249,6 +249,18 @@ pub fn proposal_attach_cover_term(proposal_uri: &str, op_id: &str, cover_uri: &s
     )
 }
 
+pub fn proposal_attach_escrow_cover_term(
+    proposal_uri: &str,
+    op_id: &str,
+    escrow_uri: &str,
+) -> String {
+    call_term(
+        proposal_uri,
+        "attachEscrowCover",
+        Some(&format!("*dId, {}, {}", quote(op_id), quote(escrow_uri))),
+    )
+}
+
 pub fn escrow_submit_term(
     escrow_uri: &str,
     op_id: &str,

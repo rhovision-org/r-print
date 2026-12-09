@@ -44,8 +44,11 @@ recorded **24 finalized deploys** and **34 credited methods**: the 33 map rows c
 It covers the publication charter and arbitration reads, `setRole`, `attestSelf`,
 `removeMember`, direct `pausePublication`, proposal cancel, article attest/correct/retract
 and coordination create/record, and it reads the publication back unchanged around the
-coordination record. The artifact carries the `methods` list that `make check-client-ops`
-enforces; the client-op map is **45 recorded, 0 fixture-only, 0 no live**.
+coordination record. A 2026-12-03 sibling campaign on the same devnet then recorded **25
+finalized deploys**, **23 steps** and **35 credited methods**, adding the Tier-0
+`attachEscrowCover` write. The artifact carries the `methods` list that
+`make check-client-ops` enforces; the client-op map is **46 recorded, 0 fixture-only, 0 no
+live**.
 
 ## Browser end-to-end campaign
 
@@ -53,8 +56,9 @@ The Playwright layer runs the reference app in a real Chromium browser:
 
 | Suite | Result |
 |---|---|
-| Fixture, `fixture-chromium` + `fixture-mobile` | **28 tests**, all 12 routes, all 34 write methods (35 form instances), settings, catalogue, keystore, deploy history and a mobile smoke |
+| Fixture, `fixture-chromium` + `fixture-mobile` | **30 tests**, all 12 routes, all 35 write methods (36 form instances), settings, catalogue, keystore, deploy history, pending-receipt display and a mobile smoke |
 | Live, `live-chromium` | **18 steps**, **14 finalized** writes and **1 refused** deploy |
+| Live recovery, `live-chromium` | `not_run` on this tree: needs a devnet; writes `deployments/browser-e2e-recovery.json` |
 
 The fixture suite runs with no node and no generated WASM: it aborts `**/api/**` and
 `**/wasm/**` and fails if either is requested. The live suite switches the app from fixture
@@ -80,6 +84,22 @@ recorded **18/18** suites, **11/11** live-client steps and a **13-step** browser
 **10 finalized** writes and **1 refusal**. The artifacts are `playwright-fixture`,
 `browser-e2e` and `suite-results`.
 
+## Client write safety and pinned release acceptance
+
+The contract is [client write safety](client-write-safety.md). The recorded local layers are:
+
+| Layer | Result |
+|---|---|
+| Vitest | **207 tests**, including receipt persistence, fail-closed storage, admission classification, same-block settlement, genesis mismatch and recovery |
+| Browser fixture | **30 tests**, including the pending-receipt row and the unreadable-receipt refusal |
+| Browser live recovery | `not_run`: needs a devnet; writes `deployments/browser-e2e-recovery.json` |
+| Pinned release acceptance | `not_run`: dispatch-only; needs `deployments/release-acceptance-results.json` and a candidate pin |
+
+A live recovery or release claim requires the matching artifact from the run being cited.
+The pinned gate runs one Playwright test with zero retries, requires exactly one deploy POST,
+a finalized same-block result and a final inclusion block, and rejects evidence older than
+the run. A disposable-loopback pass is still not a public testnet result.
+
 ## Formal model
 
 `make formal-check` builds the Lean 4.12 project, runs the axiom audit, compares the emitted
@@ -88,11 +108,11 @@ measured result is:
 
 | Check | Result |
 |---|---|
-| Lean build and axiom audit | **239 source theorems**, 239 axiom audits |
+| Lean build and axiom audit | **240 source theorems**, 240 axiom audits |
 | Proof escapes | 0 `sorry`/`admit`/`axiom`/`native_decide`; only `propext`, `Classical.choice`, `Quot.sound` |
 | Vectors | **90** deterministic vectors in `spec/vectors/lean.json` |
 | Conformance corpus | **20** rows in `spec/vectors/core.tsv`, emitted by `RPrint/EmitCorpus.lean` |
-| Flow manifest | **46 rules**, **16 core arms** `proved-conformance`, **20** `proved-conformance` rules, **14** `proved-model` rules, 0 proof-quality warnings |
+| Flow manifest | **49 rules**, **16 core arms** `proved-conformance`, **20** `proved-conformance` rules, **14** `proved-model` rules, 0 proof-quality warnings |
 
 The model covers publication authority and membership, commission proposal and escrow,
 article lifecycle, edition seal, coordination records, and the r-sure cover and r-gen
@@ -108,10 +128,10 @@ The M13 model tranche adds four evidence layers around the state machines:
 | Layer | Measured result |
 |---|---|
 | Rigor ledger (`spec/proofs/rigor.yaml`) | **26** invariant rows, **30** claims, **25** boundary assumptions, **10** model/code divergences, **10** roadmap items |
-| Guard bridge (`ArmGuards.lean`, `spec/guards/arms.yaml`) | **33** mutating cornerstone arms: **33** `proved`, **0** `partial`, **0** `owed` |
+| Guard bridge (`ArmGuards.lean`, `spec/guards/arms.yaml`) | **34** mutating cornerstone arms: **34** `proved`, **0** `partial`, **0** `owed` |
 | Race matrix (`spec/flows/races.yaml`) | **29** arm pairs over six cells; **29** proved, **0** `owed` |
 | Conformance bundle (`EmitCorpus.lean`, `spec/vectors/core.tsv`) | **20** `proved-conformance` arms, **20** emitted rows |
-| Client-op map (`spec/vectors/client-ops.tsv`) | **45** methods (**34** writes, **11** reads): **45** recorded, **0** fixture-only, **0** no live test |
+| Client-op map (`spec/vectors/client-ops.tsv`) | **46** methods (**35** writes, **11** reads): **46** recorded, **0** fixture-only, **0** no live test |
 
 The guard bridge is a drift check, not a semantics-preserving extraction. The race matrix is
 pair-level, not scheduler-level race freedom. `proved-conformance` is a finite bundle of a
@@ -161,6 +181,30 @@ live smoke attaches the cover only: its fresh WASM wallet cannot sign the r-gen 
 the WASM facade has no raw-secret import. That omission is recorded in
 `deployments/live-client-results.json`.
 
+### Tier-0 escrow campaign (2026-12-03)
+
+A fresh local 40403 devnet (rholo node build `5b9685e`) installed r-sure `3d002a9` (with
+`component:escrow-book`), r-gen fresh, and r-print with both roots enabled. The campaign
+recorded:
+
+| Check | Result |
+|---|---|
+| Safe behavioural suites | **19/19**, 259 assertions |
+| `cover` real-sibling suite | **pass**, 18 assertions against a real r-sure Policy |
+| `cover_escrow` real-sibling suite | **pass**, 24 assertions against a real funded r-sure Escrow |
+| `knowledge` real-sibling suite | **pass**, 27 assertions against a real r-gen chain |
+| Web live client | **pass**, 23 steps, 25 finalized deploys, 35 credited methods |
+| CLI live | **3/3**, including the cover + knowledge journey |
+| Client-op map | **46 recorded, 0 fixture-only, 0 no live** |
+
+The campaign found one more integration defect: the r-sure escrow book stores registry URIs
+as `Uri` values, so `EscrowBook("verify", "rho:id:…")` compares a `Uri` to a `String` and is
+always false. `RsureAdapter("escrowMembership")` now looks the escrow up by its id in the
+book and compares the stored `Uri` with `.toString()`. The fixture records a funded escrow insured to the
+publication treasury and an unfunded escrow for the refusal path. The local records are
+`deployments/sibling-suite-results.json`, `deployments/sibling-fixture.json`,
+`deployments/suite-results.json` and `deployments/live-client-results.json`.
+
 The roots remain disabled by default; enabling them is the explicit
 `make install-with-siblings` opt-in.
 
@@ -189,13 +233,13 @@ counts.
 |---|---|
 | `make spec-check` | build, measure, architecture, captures, `select`, placeholders, money, suites, graph, guard bridge, race matrix, rigor, conformance, client map, capabilities, audit, close-out, HAZOP |
 | `make check-rigor` | 26 coverage rows, 30 claims, 25 assumptions, 10 divergences |
-| `make check-guard-bridge` | 33 mutating arms: 33 proved, 0 partial, 0 owed |
+| `make check-guard-bridge` | 34 mutating arms: 34 proved, 0 partial, 0 owed |
 | `make check-race-matrix` | 29 pairs: 29 proved, 0 owed |
 | `make check-conformance` | 20 promoted arms, 20 emitted rows |
-| `make check-client-ops` | 45 methods: 45 recorded, 0 fixture-only, 0 no live |
+| `make check-client-ops` | 46 methods: 46 recorded, 0 fixture-only, 0 no live |
 | `make check-capabilities` | 31 capability rows, 24 published bundles, 3 findings |
 | `make check-schemas` | 7 state schemas, 7 examples, doc and source field sets agree |
-| `make check-arm-inventory` | 124 deployed arms: 33 guard, 46 flow, 78 inventory |
+| `make check-arm-inventory` | 127 deployed arms: 34 guard, 49 flow, 78 inventory |
 | `make check-audit check-closeout check-hazop` | 10 findings, 7 close-out rows, 47 HAZOP rows |
 | `make parse-check` | every built and rendered term parses with the target node parser |
 | `make docs-check` | SUMMARY coverage, links, orphans, component coverage, install keys, mdBook build (57 chapters) |
@@ -232,6 +276,10 @@ counts.
   context, no node and no WASM; the request blocker proves the isolation.
 - **browser live**: the real browser, Vite build, WASM wallet, HTTP transport and finality
   wait execute the publication, article, edition, multisig and refusal journey.
+- **client write safety**: the vitest layer covers receipt-before-POST, fail-closed storage,
+  definite vs ambiguous admission, 503-only polling, included-but-unfinalized, same-block
+  settlement, a different block, a finalized error and a genesis mismatch; the fixture layer
+  covers the pending row and the unreadable receipt.
 
 ## What is not verified
 
@@ -244,18 +292,24 @@ counts.
   membership has no query in the pinned r-gen rev. A real chain with a self-consistent fake
   provenance is accepted; RPA-001 is risk-accepted for that residual and expires on
   2027-02-28, and RT-012 is the evidence.
-- No client write lacks a live test. The 2026-11-25 WASM client journey exercised 24 writes
-  and ten reads, recording all 33 map rows credited to it plus `publicationAdmin`; the CLI
+- Every client write now has a live test. The 2026-12-03 WASM client journey recorded all 34
+  map rows credited to `web/tests/live-client.ts`, including `attachEscrowCover`; the CLI
   journeys cover the remaining writes and the escrow/knowledge arms.
-  `spec/vectors/client-ops.tsv` records 45 recorded, 0 fixture-only and 0 no-live methods.
+  `spec/vectors/client-ops.tsv` records 46 recorded, 0 fixture-only and 0 no-live methods.
 - The strict cover and knowledge chains are recorded locally against real r-sure and r-gen
   roots; the CI dispatch for that campaign is pending because the commits are unpushed. There
   is no independent audit.
 - No multi-validator finality campaign.
-- The live browser journey covers a representative path, not all 34 writes; every write now
-  has a live path through the Node client or the CLI, and the browser renders every form in
-  fixture mode. The browser deposits native REV into the r-cash account and funds one
-  commission; it does not attach the r-sure cover or the r-gen knowledge chain.
+- The live lost-response recovery and the pinned release acceptance are implemented but
+  `not_run` on this tree: they need a devnet and, for the pinned gate, a dispatch run. Do not
+  cite `deployments/browser-e2e-recovery.json` or
+  `deployments/release-acceptance-results.json` unless the run produced them at this head.
+- A node is not promised to retain deploy status forever. A receipt whose deploy the node no
+  longer reports stays pending; there is no fallback that invents a result.
+- The live browser journey covers a representative path, not all 35 writes; every write has a
+  live path through the Node client or the CLI, and the browser renders every form in fixture
+  mode. The browser deposits native REV into the r-cash account and funds one commission; it
+  does not attach the r-sure cover or the r-gen knowledge chain.
 - The r-sure and r-gen roots remain disabled by default; enabling them is an explicit
   `make install-with-siblings` opt-in.
 
@@ -275,6 +329,9 @@ make cli-live
 make web-e2e-install
 make web-e2e-fixture
 make web-e2e-live NODE=http://127.0.0.1:40403
+npm --prefix web test -- --run
+python3 tools/release_acceptance.py --self-test
+make web-e2e-release-acceptance PIN=/path/to/release-candidate.json
 # optional sibling surfaces, after installing the pinned roots:
 make siblings-venv siblings-install install-with-siblings
 make sibling-suites-strict
