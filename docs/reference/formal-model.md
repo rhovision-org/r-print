@@ -125,7 +125,7 @@ Three modules sit around the five state machines:
 
 - `RPrint/ArmGuards.lean` defines a positive `Bool` guard for every mutating
   cornerstone arm and proves `(step …).isSome = guard …`. `spec/guards/arms.yaml`
-  records 33 arms: all 33 `proved`, 0 `partial`, 0 `owed`. The bridge is a drift
+  records 34 arms: all 34 `proved`, 0 `partial`, 0 `owed`. The bridge is a drift
   check, not an extraction; factory guards model each external validation as a
   Bool atom.
 - `spec/flows/races.yaml` records the 29 arm pairs over six cells: all 29 are
@@ -150,9 +150,9 @@ facts stay off-chain under ASM-025.
 
 ## Audit baseline
 
-The project builds 239 source theorems with 239 axiom audits, no `sorry`/`admit`/`axiom`/
+The project builds 240 source theorems with 240 axiom audits, no `sorry`/`admit`/`axiom`/
 `native_decide`, and only `propext`, `Classical.choice` and `Quot.sound`. `spec/flows/core.yaml`
-has 46 rules over 46 arms, 16 core arms are `proved-conformance`, 20 rules are
+has 49 rules over 49 arms, 16 core arms are `proved-conformance`, 20 rules are
 `proved-conformance`, 14 are `proved-model`, and `make check-flows-strict` reports zero
 proof-quality warnings. `RPrint/Emit.lean` emits 90 deterministic vectors; `RPrint/EmitCorpus.lean`
 emits 20 arm-conformance rows. Both corpora are generated and never hand-edited.

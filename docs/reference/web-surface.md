@@ -17,11 +17,11 @@
 | `/coordination/:uri` | Coordination record | info, status, signers, signatures; record the signed outcome |
 | `/keystore` | Keystore | create, import, unlock, lock, export |
 | `/network` | Network settings | mode, node, root, phlo, status, component resolution, faucet, catalogue |
-| `/deploy` | Deploy history | local deploy status, block, reply/refusal/error |
+| `/deploy` | Deploy history and pending writes | local status, block, reply/refusal/error; saved receipts are checked by deploy id without resubmitting |
 
 ## API
 
-`RprintApi` has 45 methods: 11 reads and 34 writes. `READ_METHODS` and `WRITE_METHODS` are
+`RprintApi` has 46 methods: 11 reads and 35 writes. `READ_METHODS` and `WRITE_METHODS` are
 exported; the tests assert they partition `API_METHODS` exactly. Every write method has a
 typed form (simple specs or bespoke components) and the form-coverage test enforces it.
 
@@ -38,22 +38,25 @@ are errors.
 
 ## Tests
 
-159 vitest tests cover fixture reads, fake-bridge live reads and writes, node transport
-behaviour, refusals, finality, keystore storage, settings, deploy history, surface coverage
-and form coverage. The WASM smoke and the devnet live script run outside the default vitest
-suite.
+208 vitest tests cover fixture reads, fake-bridge live reads and writes, node transport
+behaviour, refusals, finality, receipt persistence and fail-closed storage, admission
+classification, same-block settlement, genesis mismatch, recovery, keystore storage,
+settings, deploy history, surface coverage and form coverage. The WASM smoke and the devnet
+live script run outside the default vitest suite.
 
-Playwright covers the browser: 28 fixture tests in Chromium and a Pixel 7 project (all 12
-routes, all 34 write methods, settings, catalogue, keystore, deploy history), plus one live
-Chromium journey with 18 steps, 14 finalized writes and 1 refusal. The 2026-11-25 journey
-deposits native REV into the publisher's r-cash account, proposes as the writer, accepts and
-funds the commission, and reads the escrow back; the earlier 13-step, 10-finalized version
-was recorded in CI dispatch 45270193372 on the pinned node `e2d073d`. The fixture suite
-blocks `/api` and `/wasm`; the live suite runs against a devnet.
+Playwright covers the browser: 30 fixture tests in Chromium and a Pixel 7 project (all 12
+routes, all 35 write methods, settings, catalogue, keystore, deploy history, pending
+receipts), plus one live Chromium journey with 18 steps, 14 finalized writes and 1 refusal.
+A second live spec records a lost response recovered by the saved deploy id with exactly one
+POST; it is `not_run` until the devnet job runs. The 2026-11-25 journey deposits native REV
+into the publisher's r-cash account, proposes as the writer, accepts and funds the
+commission, and reads the escrow back; the earlier 13-step, 10-finalized version was recorded
+in CI dispatch 45270193372 on the pinned node `e2d073d`. The fixture suite blocks `/api` and
+`/wasm`; the live suite runs against a devnet.
 
 ## What is not built
 
 No hosted backend, indexer, search, content host, fiat ramp or account system. No public
 testnet run, no audit and no multi-validator finality campaign. The browser can top up the
 unlocked key's r-cash account from the native vault, but the journey remains a representative
-path, not all 34 writes; every write has a live path through the Node client or the CLI.
+path, not all 35 writes; every write has a live path through the Node client or the CLI.

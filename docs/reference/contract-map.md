@@ -37,11 +37,11 @@
 | `PublicationFactory` | `10_publication.rho` | Charter validation, canonical id binding, cell spawn |
 | `PublicationCellFactory` | `11_publication_cell.rho` | One publication cell: roster, roles, pause, admin, arbitration |
 | `CommissionFactory` | `20_commission.rho` | Commission proposal factory |
-| `CommissionProposal` | `20_commission.rho` | Accept, fund, cover, cancel |
+| `CommissionProposal` | `20_commission.rho` | Accept, fund, Tier-0/Tier-1 cover, cancel |
 | `CommissionEscrowFactory` | `21_commission_escrow.rho` | Fund a purse and spawn one escrow |
 | `CommissionEscrow` | `21_commission_escrow.rho` | Milestones, release, refund, dispute, arbitration |
 | `RgenAdapter` | `05_rgen.rho` | Read/verify r-gen identity, credential, Claim, KAsset, Provenance |
-| `RsureAdapter` | `06_rsure.rho` | Read an r-sure Policy or Slip; health |
+| `RsureAdapter` | `06_rsure.rho` | Read an r-sure Escrow, Policy or Slip; escrow/policy membership; health |
 | `ArticleFactory` | `30_article.rho` | Canonical article creation |
 | `Article` | `30_article.rho` | Lifecycle, reviews, corrections, optional knowledge links |
 | `EditionFactory` | `31_edition.rho` | Canonical edition creation |

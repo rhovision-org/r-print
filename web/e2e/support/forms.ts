@@ -39,7 +39,13 @@ export const FORM_ROUTES: FormRoute[] = [
   },
   {
     path: `/commission/${enc(FIXTURES.proposal)}`,
-    methods: ["acceptProposal", "fundProposal", "cancelProposal", "attachCover"],
+    methods: [
+      "acceptProposal",
+      "fundProposal",
+      "cancelProposal",
+      "attachCover",
+      "attachEscrowCover",
+    ],
   },
   {
     path: `/escrow/${enc(FIXTURES.escrow)}`,

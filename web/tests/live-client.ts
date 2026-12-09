@@ -51,6 +51,7 @@ const REQUIRED_METHODS = [
   "removeMember",
   "pausePublication",
   "attachCover",
+  "attachEscrowCover",
   "proposeCommission",
   "cancelProposal",
   "createCoordination",
@@ -79,7 +80,13 @@ function rootUri(): string {
 }
 
 interface SiblingFixture {
-  rsure?: { policyUri?: string; insured?: string; assetId?: string };
+  rsure?: {
+    policyUri?: string;
+    insured?: string;
+    assetId?: string;
+    escrowUri?: string;
+    escrowStatus?: string;
+  };
 }
 
 function siblingFixture(): SiblingFixture | null {
@@ -139,12 +146,13 @@ async function main() {
   try {
     // The recorded surface includes attachCover, so a run without the sibling policy would
     // produce an artifact that cannot satisfy the client-op map.
-    if (!policy?.policyUri) {
+    if (!policy?.policyUri || !policy.escrowUri) {
       throw new Error(
-        "RPRINT_SIBLINGS=1 and deployments/sibling-fixture.json with rsure.policyUri are required",
+        "RPRINT_SIBLINGS=1 and deployments/sibling-fixture.json with rsure.policyUri and rsure.escrowUri are required",
       );
     }
     const coverUri = policy.policyUri;
+    const escrowCoverUri = policy.escrowUri;
 
     const resolved = credit(
       "resolveComponent",
@@ -358,6 +366,21 @@ async function main() {
         requireFactCheck: false,
       }),
     );
+    credit(
+      "attachEscrowCover",
+      await api.attachEscrowCover(cancelProposal.uri, {
+        opId: `escrow-cover:${suffix}`,
+        coverUri: escrowCoverUri,
+      }),
+    );
+    const escrowCoveredRead = credit(
+      "commissionProposalInfo",
+      await api.commissionProposalInfo(cancelProposal.uri),
+    );
+    assert.equal(escrowCoveredRead.coverTier, "escrow");
+    assert.equal(escrowCoveredRead.coverStatus, "funded");
+    steps.push({ step: "attach-escrow-cover", escrowUri: escrowCoverUri });
+
     credit(
       "cancelProposal",
       await api.cancelProposal(cancelProposal.uri, {

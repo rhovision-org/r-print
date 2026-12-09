@@ -1,14 +1,14 @@
 {
   "deploy_terms": 15,
-  "bytes_total": 142413,
-  "bytes_max": 22005,
+  "bytes_total": 147430,
+  "bytes_max": 22189,
   "depth_max": 35,
   "contracts_max": 37,
   "components": 23,
   "state_cell_types": 15,
-  "arm_declarations": 124,
-  "root_resolve_sites": 14,
-  "registry_lookup_sites": 55,
+  "arm_declarations": 127,
+  "root_resolve_sites": 16,
+  "registry_lookup_sites": 58,
   "registry_insert_sites": 25,
   "terms_detail": {
     "00_root.rho": {
@@ -37,7 +37,7 @@
       "contracts": 2
     },
     "06_rsure.rho": {
-      "bytes": 2473,
+      "bytes": 3469,
       "depth": 23,
       "contracts": 1
     },
@@ -52,12 +52,12 @@
       "contracts": 20
     },
     "20_commission.rho": {
-      "bytes": 12476,
+      "bytes": 16313,
       "depth": 30,
-      "contracts": 16
+      "contracts": 20
     },
     "21_commission_escrow.rho": {
-      "bytes": 22005,
+      "bytes": 22189,
       "depth": 35,
       "contracts": 37
     },

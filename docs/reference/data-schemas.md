@@ -24,17 +24,22 @@
   titleHash, briefHash, total, milestones[],
   graceBlocks, disputeWindowBlocks, requireFactCheck,
   coverUri, coverStatus, coverAssetId, coverPerClaimLimit, coverAggregateRemaining,
-  coverInsured, status, escrowUri, createdAtHeight, ops, schemaVersion }
+  coverInsured, coverTier, coverTarget, coverFunded, coverExpiryHeight,
+  status, escrowUri, createdAtHeight, ops, schemaVersion }
 ```
 
-`coverUri` starts empty; `attachCover` fills it and the five sibling fields after verification.
+`coverUri` starts empty. `attachCover` fills it as Tier 1 (`coverTier: "policy"`) with the
+policy limit fields; `attachEscrowCover` fills it as Tier 0 (`coverTier: "escrow"`) with the
+escrow `coverTarget`, `coverFunded` and `coverExpiryHeight`. Single assignment spans both tiers.
 Milestone: `{ id, kind, amount, deadlineHeight }`.
 
 ## commissionEscrowState
 
 ```
 { escrowId, proposalId, publicationId, publicationUri, writerId, writerDid,
-  editorId, funderId, assetId, purseUri, total, milestones[],
+  editorId, funderId, assetId, purseUri,
+  coverUri, coverTier, coverTarget, coverFunded, coverExpiryHeight,
+  total, milestones[],
   graceBlocks, disputeWindowBlocks, hardDeadlineHeight,
   paidWriter, refundedFunder, fee, status,
   dispute: { by, reasonHash, atHeight }, nonce, ops, schemaVersion }

@@ -149,7 +149,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: rhovision-org/r-sure
-          ref: 0da5d0436e5f33eec3de20adb887ece4b1edcad3
+          ref: 3d002a9e013457ad1799b8b4b4c115b4e93d8629
           path: siblings/RSure
       - uses: actions/checkout@v4
         with:
@@ -238,6 +238,7 @@ jobs:
             web/playwright-report/
             web/test-results/
             deployments/browser-e2e-results.json
+            deployments/browser-e2e-recovery.json
           if-no-files-found: ignore
       - name: Upload suite and live-client results
         if: always()

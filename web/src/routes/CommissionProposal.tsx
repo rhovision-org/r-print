@@ -69,11 +69,26 @@ export function CommissionProposal() {
                     {value.coverUri ? (
                       <>
                         <Hash value={value.coverUri} />{" "}
+                        <span className="tag">
+                          {value.coverTier === "escrow"
+                            ? "Tier 0"
+                            : value.coverTier === "policy"
+                              ? "Tier 1"
+                              : "attached"}
+                        </span>{" "}
                         <span className="tag">{value.coverStatus ?? "attached"}</span>
+                        {value.coverTier === "escrow" ? (
+                          <span className="muted">
+                            {" "}target {value.coverTarget ?? 0}, funded{" "}
+                            {value.coverFunded ?? 0}, expires{" "}
+                            {formatHeight(value.coverExpiryHeight ?? 0)}
+                          </span>
+                        ) : null}
                       </>
                     ) : (
                       <span className="muted">
-                        No policy. Baseline escrow only; cover becomes useful at scale.
+                        No cover. Baseline escrow only; attach a Tier-0 escrow or a
+                        Tier-1 policy.
                       </span>
                     )}
                   </dd>
@@ -97,6 +112,7 @@ export function CommissionProposal() {
               <FormFor method="fundProposal" uri={uri} onDone={proposal.reload} />
               <FormFor method="cancelProposal" uri={uri} onDone={proposal.reload} />
               <FormFor method="attachCover" uri={uri} onDone={proposal.reload} />
+              <FormFor method="attachEscrowCover" uri={uri} onDone={proposal.reload} />
             </section>
 
             <SurfaceChecklist
@@ -107,6 +123,7 @@ export function CommissionProposal() {
                 "fundProposal",
                 "cancelProposal",
                 "attachCover",
+                "attachEscrowCover",
               ]}
             />
           </>

@@ -59,6 +59,7 @@
 - [Invariants](reference/invariants.md)
 - [Formal model](reference/formal-model.md)
 - [Verification](reference/verification.md)
+- [Client write safety and release acceptance](reference/client-write-safety.md)
 - [Audit charter](reference/audit-charter.md)
 - [Adversarial review](reference/adversarial-review.md)
 - [Object capabilities](reference/object-capabilities.md)

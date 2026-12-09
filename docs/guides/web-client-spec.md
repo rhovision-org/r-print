@@ -19,13 +19,13 @@ Live is selected by `VITE_RPRINT_MODE=live` or the Network settings screen. A li
 
 ## The API interface
 
-`web/src/lib/api.ts` declares one `RprintApi` interface with 45 methods (11 reads, 34
+`web/src/lib/api.ts` declares one `RprintApi` interface with 46 methods (11 reads, 35
 writes). Every method maps to a public arm:
 
 | Group | Methods |
 |---|---|
 | Publication | create, info, charter, members, arbitration, addMember, removeMember, setRole, attestSelf, pause, admin |
-| Commission | propose, info, accept, fund, cancel, attachCover |
+| Commission | propose, info, accept, fund, cancel, attachCover, attachEscrowCover |
 | Escrow | info, submit, release, cancel, dispute, arbitrate, resolveDispute, expire |
 | Article | create, info, submit, attachKnowledge, attest, approve, publish, correct, retract |
 | Edition | create, info, append, seal |
@@ -39,10 +39,15 @@ the devnet live client.
 
 ## The implementations
 
-- `live-api.ts` is the live `RprintApi`. It builds a term through `rprint-wasm`, signs at the
-  current tip, submits, polls `/api/v1/deploy-status/{id}`, waits for
-  `/api/is-finalized/{blockHash}`, and decodes the reply. A processed deploy is not success
-  until its block is final.
+- `live-api.ts` is the live `RprintApi`. It reads one status for the tip and chain identity,
+  builds a term through `rprint-wasm`, signs, persists a receipt, submits, polls
+  `/api/v1/deploy-status/{id}`, waits for `/api/is-finalized/{blockHash}`, then re-reads the
+  same inclusion block and decodes its reply. A processed deploy is not success until its
+  block is final; a result from another block is never accepted. An ambiguous admission is
+  watched by its existing deploy id, and a definite refusal is settled as rejected.
+- `deploy-receipt.ts` is the durable recovery contract: one versioned receipt per deploy id,
+  written before the POST, kept across a reload, and settled only on its original chain.
+  `LiveApi.checkPending` re-reads a saved deploy without signing or resubmitting.
 - `node-client.ts` is the HTTP boundary. It is framework-free and injectable, so the same
   transport runs under React, vitest and the Node live script.
 - `wasm-bridge.ts` loads the generated module and exposes wallet, signing, `build_term` and
@@ -78,22 +83,27 @@ editions and commissions are reached by URI.
 
 ## Tests
 
-- 159 vitest tests: fixture reads, every live write through a fake bridge/transport, every
-  read's mapping, refusals vs errors, finality timeouts, keystore storage, settings, deploy
-  history, surface and form coverage.
+- 208 vitest tests: fixture reads, every live write through a fake bridge/transport, every
+  read's mapping, refusals vs errors, finality timeouts, receipt persistence and fail-closed
+  storage, admission classification, same-block settlement, genesis mismatch, recovery,
+  keystore storage, settings, deploy history, surface and form coverage.
 - `web/tests/wasm-smoke.mjs`: the WASM boundary; no network.
 - `web/tests/live-client.ts`: the real WASM + HTTP stack against a devnet; exercises every
   client write and the publication charter/arbitration reads, including membership changes,
   pause, proposal cancel, article attest/correct/retract and coordination create/record, and
   writes a `methods` list that `make check-client-ops` enforces.
-- Playwright fixture: 28 tests across Chromium and a Pixel 7 project; every route and every
-  write form; `/api` and `/wasm` are blocked to prove isolation.
+- Playwright fixture: 30 tests across Chromium and a Pixel 7 project; every route and every
+  write form; pending-receipt display and unreadable-receipt refusal; `/api` and `/wasm` are
+  blocked to prove isolation.
 - Playwright live: one Chromium journey, 18 steps, 14 finalized deploys and 1 refusal; two
   keystores, a 2-of-2 publication, article lifecycle, edition seal, a writer proposal, a
   native-vault r-cash deposit, the publisher's accept and fund, an escrow read, admin
   multisig pause and a deliberate `paused` refusal, then a reload and read-back. Its artifact
   lists `publicationAdmin` and `escrowInfo`; the earlier 13-step version was recorded in CI
   dispatch 45270193372 on the pinned node `e2d073d`.
+- Playwright live recovery: a lost HTTP response is recovered by the saved deploy id after a
+  reload, with exactly one POST, a same-block result and `is-finalized` true. It is recorded
+  only when the devnet job runs its artifact.
 
 ## Browser end-to-end
 
@@ -117,6 +127,12 @@ require a funded native REV vault; commission funding needs the funder's r-cash 
 which the Network action tops up from that vault. The deposit is value-moving and has no
 contract op id: after a timeout, check the deploy id rather than resubmitting. The client
 does not fetch or host content. The live browser journey is a representative path, but every
-one of the 34 writes has a live path through `web/tests/live-client.ts` or the CLI live
-tests. The browser does not attach the r-sure cover or the r-gen knowledge chain. No public
-testnet run and no audit.
+one of the 35 writes has a live path through `web/tests/live-client.ts` or the CLI live tests,
+including `attachEscrowCover` in the 2026-12-03 sibling campaign. The browser does not attach
+any r-sure cover or the r-gen knowledge chain. No public testnet run and no audit.
+
+A signed write is kept until its inclusion finalizes on the chain that signed it. If the node
+no longer reports the deploy, the client stays pending rather than inventing success. The
+pinned release acceptance (`make web-e2e-release-acceptance`) is dispatch-only and its
+disposable-loopback result is not public testnet authorization. See
+[client write safety](../reference/client-write-safety.md).

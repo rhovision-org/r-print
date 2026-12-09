@@ -73,8 +73,10 @@ export interface RprintApi {
   pausePublication(uri: string, input: { opId: string; paused: boolean }): Promise<Reply<null>>;
   /** `Publication("admin", nonce, action, args, sigs)`. Reply `(true, Nil)`; refuses `replay`, `below threshold`, `threshold`, `unknown action`. */
   publicationAdmin(uri: string, input: AdminInput): Promise<Reply<null>>;
-  /** `CommissionProposal("attachCover", dId, opId, coverUri)`, verified through `RsureAdapter("policy")`. Reply `(true, Nil)`; refuses `status`, `role`, `disabled`, `rsure adapter`. */
+  /** `CommissionProposal("attachCover", dId, opId, coverUri)`, verified through `RsureAdapter("policy")`. Reply `(true, Nil)`; refuses `status`, `role`, `policy status`, `insured`, `asset`, `membership`, `rsure adapter`. */
   attachCover(uri: string, input: { opId: string; coverUri: string }): Promise<Reply<null>>;
+  /** `CommissionProposal("attachEscrowCover", dId, opId, escrowUri)`, verified through `RsureAdapter("escrow")`. Tier-0 cover. Reply `(true, Nil)`; refuses `status`, `role`, `cover`, `escrow status`, `insured`, `asset`, `escrow membership`, `rsure adapter`. */
+  attachEscrowCover(uri: string, input: { opId: string; coverUri: string }): Promise<Reply<null>>;
 
   /** `CommissionFactory("propose", dId, opId, proposalId, data)`. Reply `(true, proposalUri)`; refuses `total`, `milestone`, `publication`, `paused`, `duplicate`. */
   proposeCommission(input: ProposeCommissionInput): Promise<Reply<{ uri: string }>>;
@@ -160,6 +162,7 @@ export const API_METHODS = [
   "pausePublication",
   "publicationAdmin",
   "attachCover",
+  "attachEscrowCover",
   "proposeCommission",
   "commissionProposalInfo",
   "acceptProposal",
@@ -220,6 +223,7 @@ export const WRITE_METHODS = [
   "pausePublication",
   "publicationAdmin",
   "attachCover",
+  "attachEscrowCover",
   "proposeCommission",
   "acceptProposal",
   "fundProposal",

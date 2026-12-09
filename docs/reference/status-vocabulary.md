@@ -47,10 +47,15 @@ Attestation: `factcheck`, `legal`, `editor`.
 `released`, `refunded`, `arbitrated`, `dispute`, `signature`, `hash`, `did`, `license`,
 `access`, `article`, `edition`, `edition full`, `attestations`, `corrections`, `unknown`,
 `kasset`, `rgen adapter`, `claim`, `provenance`, `rsure adapter`, `not owner`, `cover`,
-`policy`, `policy status`, `insured`, `kasset claim`, `claim kasset`, `claim status`,
+`escrow`, `escrow status`, `escrow membership`, `escrow-book`, `policy`, `policy status`,
+`insured`, `kasset claim`, `claim kasset`, `claim status`,
 `provenance asset`, `provenance claim`, `provenance hash`, `author`, `credential`,
 `knowledge`, `uri`, `coordination`, `subject`, `room`, `signers`, `poll`, `outcome`,
 `recorded`, `cell factory`.
+
+Cover state is not a refusal: `coverTier` is `""` (none), `"escrow"` (Tier 0) or `"policy"`
+(Tier 1). `coverStatus` is the sibling object's own status, so it is `"funded"` for a Tier-0
+escrow and `"active"` for a Tier-1 policy.
 
 ## Formal-model status
 

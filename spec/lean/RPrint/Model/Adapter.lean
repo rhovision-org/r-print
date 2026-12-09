@@ -18,7 +18,7 @@ namespace RPrint
 /-! ## r-sure cover -/
 
 inductive CoverFactStatus where
-  | active | inactive
+  | active | inactive | funded
   deriving DecidableEq, Repr
 
 structure PolicyFact where
@@ -71,6 +71,45 @@ def coverAttachSystem (s : CoverState) (e : EscrowState) (uri : Id)
   match coverAttach s uri p with
   | none => none
   | some s' => some (s', e)
+
+/-! ## Tier-0 escrow cover
+
+An r-sure Escrow is a second cover fact: the provider funds a target and the insured
+(the publication treasury) may claim. The model records only the attach fact and its
+single-assignment guard; the r-sure lifecycle is not modelled. -/
+
+inductive EscrowFactStatus where
+  | funded | open
+  deriving DecidableEq, Repr
+
+structure EscrowFact where
+  status : EscrowFactStatus
+  insured : Id
+  assetId : Id
+  target : Amount
+  funded : Amount
+  expiryHeight : Height
+  deriving DecidableEq, Repr
+
+def escrowFactOk (s : CoverState) (e : EscrowFact) : Bool :=
+  (e.status == EscrowFactStatus.funded) && (e.insured == s.treasury) &&
+    (e.assetId == s.assetId)
+
+def escrowCoverAttach (s : CoverState) (uri : Id) (e : EscrowFact) : Option CoverState :=
+  if !coverOpen s then none
+  else
+    match s.coverUri with
+    | some u => if u = uri then some s else none
+    | none =>
+        if escrowFactOk s e then
+          some { s with
+            coverUri := some uri
+            coverStatus := some CoverFactStatus.funded
+            coverAssetId := some e.assetId
+            coverPerClaimLimit := some 0
+            coverAggregateRemaining := some 0
+            coverInsured := some e.insured }
+        else none
 
 theorem cover_attach_requires_open_proposal (s : CoverState) (uri : Id) (p : PolicyFact)
     (h : s.proposalStatus ≠ ProposalStatus.proposed)

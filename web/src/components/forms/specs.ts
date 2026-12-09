@@ -155,11 +155,22 @@ export const SIMPLE_FORMS: Partial<Record<WriteMethod, FormSpec>> = {
   },
   attachCover: {
     method: "attachCover",
-    title: "Attach an r-sure cover",
-    description: "Optional. The escrow rail remains the baseline.",
+    title: "Attach an r-sure policy cover",
+    description: "Optional Tier 1. The escrow rail remains the baseline.",
     fields: [{ kind: "text", name: "coverUri", label: "r-sure policy URI" }],
     submit: (values, context) =>
       context.api.attachCover(context.uri, {
+        opId: text(values, "opId"),
+        coverUri: text(values, "coverUri"),
+      }),
+  },
+  attachEscrowCover: {
+    method: "attachEscrowCover",
+    title: "Attach an r-sure escrow cover",
+    description: "Optional Tier 0. A funded escrow insured to the treasury.",
+    fields: [{ kind: "text", name: "coverUri", label: "r-sure escrow URI" }],
+    submit: (values, context) =>
+      context.api.attachEscrowCover(context.uri, {
         opId: text(values, "opId"),
         coverUri: text(values, "coverUri"),
       }),

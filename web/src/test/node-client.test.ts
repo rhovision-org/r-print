@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   ConfigError,
+  DecodeError,
+  DeployFailed,
   DeployRejected,
   HttpTransport,
+  ProcessedTimeout,
+  classifyAdmission,
   waitFinalized,
+  waitProcessed,
   type NodeTransport,
 } from "../lib/node-client";
 
@@ -160,5 +165,161 @@ describe("waitFinalized", () => {
     } as unknown as NodeTransport;
     await waitFinalized(transport, "deploy", "block", 5_000);
     expect(calls).toBeGreaterThan(1);
+  });
+
+  it("keeps polling through a failed finality read", async () => {
+    let calls = 0;
+    const transport = {
+      isFinalized: async () => {
+        calls += 1;
+        if (calls < 3) throw new Error("503 unavailable");
+        return true;
+      },
+    } as unknown as NodeTransport;
+    await waitFinalized(transport, "deploy", "block", 5_000);
+    expect(calls).toBe(3);
+  });
+
+  it("never reports finality when every read fails", async () => {
+    const transport = {
+      isFinalized: async () => {
+        throw new Error("503 unavailable");
+      },
+    } as unknown as NodeTransport;
+    await expect(waitFinalized(transport, "deploy", "block", 0)).rejects.toBeInstanceOf(
+      Error,
+    );
+  });
+});
+
+describe("admission classification", () => {
+  it.each([
+    "Deploy signature is invalid.",
+    "Deploy shardId '/root' is not as expected network shard '/testnet'.",
+    "Phlo price 0 is less than minimum price 1.",
+    "Deploy validAfterBlockNumber 99 is too far in the future (latest block 4).",
+    JSON.stringify("Deploy signature is invalid."),
+  ])("treats %s as a definite refusal", (body) => {
+    expect(classifyAdmission(400, body)).toBe(true);
+  });
+
+  it.each([
+    [400, "something went wrong"],
+    [409, "Deploy signature is invalid."],
+    [429, "busy"],
+    [503, "unavailable"],
+    [500, "Deploy signature is invalid."],
+  ])("keeps status %i / %s ambiguous", (status, body) => {
+    expect(classifyAdmission(status, body)).toBe(false);
+  });
+
+  it("marks a DeployRejected's certainty", async () => {
+    const definite = new HttpTransport(
+      "http://node",
+      fakeFetch([response(400, "Deploy signature is invalid.")], []),
+    );
+    await expect(definite.submit({})).rejects.toMatchObject({ definite: true });
+    const ambiguous = new HttpTransport(
+      "http://node",
+      fakeFetch([response(400, "opaque")], []),
+    );
+    await expect(ambiguous.submit({})).rejects.toMatchObject({ definite: false });
+  });
+
+  it("marks a finalized DeployFailed as fee-charged", () => {
+    const failure = new DeployFailed("bad", { blockHash: "b", blockNumber: 1 });
+    expect(failure.feeCharged).toBe(true);
+  });
+});
+
+describe("genesis identity", () => {
+  it("reads block zero from the range route", async () => {
+    const calls: Call[] = [];
+    const transport = new HttpTransport(
+      "http://node",
+      fakeFetch(
+        [response(200, JSON.stringify([{ blockNumber: 0, blockHash: "genesis" }]))],
+        calls,
+      ),
+    );
+    expect(await transport.genesisBlockHash()).toBe("genesis");
+    expect(calls[0]?.url).toBe("http://node/api/blocks/0/0");
+    expect(await transport.genesisBlockHash()).toBe("genesis");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("falls back to 0/1 when 0/0 is empty", async () => {
+    const calls: Call[] = [];
+    const transport = new HttpTransport(
+      "http://node",
+      fakeFetch(
+        [
+          response(200, "[]"),
+          response(200, JSON.stringify([{ blockNumber: 0, blockHash: "genesis" }])),
+        ],
+        calls,
+      ),
+    );
+    expect(await transport.genesisBlockHash()).toBe("genesis");
+    expect(calls.map((call) => call.url)).toEqual([
+      "http://node/api/blocks/0/0",
+      "http://node/api/blocks/0/1",
+    ]);
+  });
+
+  it("returns null when the node has no genesis route", async () => {
+    const transport = new HttpTransport(
+      "http://node",
+      fakeFetch([response(404, "not found"), response(404, "not found")], []),
+    );
+    expect(await transport.genesisBlockHash()).toBeNull();
+  });
+
+  it("rejects a malformed genesis response", async () => {
+    const transport = new HttpTransport(
+      "http://node",
+      fakeFetch([response(200, "{oops")], []),
+    );
+    await expect(transport.genesisBlockHash()).rejects.toBeInstanceOf(DecodeError);
+  });
+
+  it("rejects a genesis response with no block hash", async () => {
+    const transport = new HttpTransport(
+      "http://node",
+      fakeFetch([response(200, "{}")], []),
+    );
+    await expect(transport.genesisBlockHash()).rejects.toBeInstanceOf(DecodeError);
+  });
+});
+
+describe("waitProcessed", () => {
+  it("keeps polling through unavailable status reads", async () => {
+    let calls = 0;
+    const transport = {
+      deployStatus: async () => {
+        calls += 1;
+        if (calls < 3) throw new Error("503 unavailable");
+        return {
+          ProcessedWithSuccess: {
+            deployResult: [],
+            block: { blockHash: "b", blockNumber: 1 },
+          },
+        };
+      },
+    } as unknown as NodeTransport;
+    const status = await waitProcessed(transport, "deploy", 5_000);
+    expect("ProcessedWithSuccess" in status).toBe(true);
+    expect(calls).toBe(3);
+  });
+
+  it("times out rather than reporting a success it never saw", async () => {
+    const transport = {
+      deployStatus: async () => {
+        throw new Error("503 unavailable");
+      },
+    } as unknown as NodeTransport;
+    await expect(waitProcessed(transport, "deploy", 0)).rejects.toBeInstanceOf(
+      ProcessedTimeout,
+    );
   });
 });

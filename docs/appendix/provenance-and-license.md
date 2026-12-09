@@ -20,7 +20,7 @@ The repository follows the r-* house conventions and reuses architectural patter
 
 The r-gen and r-sure primitives are referenced through adapter surfaces; their code is not
 vendored. `configs/rgen.json` pins r-gen `bcc840c`; `configs/rsure.json` pins r-sure
-`0da5d04`.
+`3d002a9`.
 
 ## Content and hashes
 

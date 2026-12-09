@@ -33,7 +33,12 @@ function uriFor(method: ApiMethod): string {
   if (method.includes("Escrow") || method.includes("Milestone") || method === "resolveDispute") {
     return FIXTURE_ESCROW_URI;
   }
-  if (method.includes("Proposal") || method === "attachCover" || method === "cancelProposal") {
+  if (
+    method.includes("Proposal") ||
+    method === "attachCover" ||
+    method === "attachEscrowCover" ||
+    method === "cancelProposal"
+  ) {
     return FIXTURE_PROPOSAL_URI;
   }
   if (method.includes("Article") || method === "attachKnowledge") {

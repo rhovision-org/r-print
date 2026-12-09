@@ -595,6 +595,27 @@ def coverAttachGuard (s : CoverState) (uri : Id) (p : PolicyFact) : Bool :=
     | some u => u = uri
     | none => coverOk s p
 
+def escrowCoverAttachGuard (s : CoverState) (uri : Id) (e : EscrowFact) : Bool :=
+  coverOpen s &&
+    match s.coverUri with
+    | some u => u = uri
+    | none => escrowFactOk s e
+
+theorem escrowCoverAttach_guard_eq (s : CoverState) (uri : Id) (e : EscrowFact) :
+    (escrowCoverAttach s uri e).isSome = escrowCoverAttachGuard s uri e := by
+  cases ho : coverOpen s with
+  | false => simp [escrowCoverAttach, escrowCoverAttachGuard, ho]
+  | true =>
+      cases hc : s.coverUri with
+      | none =>
+          cases hok : escrowFactOk s e with
+          | false => simp [escrowCoverAttach, escrowCoverAttachGuard, ho, hc, hok]
+          | true => simp [escrowCoverAttach, escrowCoverAttachGuard, ho, hc, hok]
+      | some u =>
+          by_cases heq : u = uri
+          · simp [escrowCoverAttach, escrowCoverAttachGuard, ho, hc, heq]
+          · simp [escrowCoverAttach, escrowCoverAttachGuard, ho, hc, heq]
+
 theorem coverAttach_guard_eq (s : CoverState) (uri : Id) (p : PolicyFact) :
     (coverAttach s uri p).isSome = coverAttachGuard s uri p := by
   cases ho : coverOpen s with

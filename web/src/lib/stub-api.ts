@@ -90,6 +90,12 @@ export class StubApi {
   ): Promise<Reply<any>> {
     return fail("attachCover");
   }
+  attachEscrowCover(
+    _uri: string,
+    _input: { opId: string; coverUri: string },
+  ): Promise<Reply<any>> {
+    return fail("attachEscrowCover");
+  }
   proposeCommission(_input: ProposeCommissionInput): Promise<Reply<any>> {
     return fail("proposeCommission");
   }

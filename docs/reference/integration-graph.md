@@ -3,7 +3,8 @@
 > **Status:** Implemented for the r-print-owned edges and the r-sure/r-gen links, recorded
 > locally on 2026-11-24 (2/2 sibling suites, 45 assertions; the roots remain disabled by
 > default); design for the cover-claim edge and the revenue/subscription/syndication edges.
-> `make check-graph` validates every vertex and edge in `spec/graph/`.
+> `make check-graph` validates every vertex and edge in `spec/graph/`. The Tier-0 escrow
+> cover is implemented; the 2026-12-03 sibling campaign recorded all three sibling suites.
 
 r-print is not a new island. It is an extension of one graph. Escrow is the baseline
 settlement rail; r-sure is the surface that lets a publication buy proper insurance when
@@ -26,6 +27,7 @@ KAsset → Provenance chain when it wants stronger provenance.
 | `coordination_record` | r-print | Quantum-os room/poll anchor | `component:coordination-factory` |
 | `slip` | r-sure | Funded premium held until bind or expire | `component:slip-factory` |
 | `distribution` | r-sure | Staged payout plan over a purse | `component:distribution-factory` |
+| `sure_escrow` | r-sure | Tier-0 fully collateralised escrow | `component:escrow-book` |
 | `policy` | r-sure | Bound cover, limits, claims | `component:policy-factory` |
 | `line` | r-sure | Risk tranche | `component:line-factory` |
 | `sure_claim` | r-sure | Loss/adjudication lifecycle | `component:claim-factory` |
@@ -72,6 +74,7 @@ a prose sketch.
 
 | Verb | From → To | Arms | Status |
 |---|---|---|---|
+| `coversTier0` | sure_escrow → commission | `CommissionProposal.attachEscrowCover`, `RsureAdapter.escrow`, `RsureAdapter.escrowMembership` | implemented |
 | `covers` | policy → commission | `CommissionProposal.attachCover`, `RsureAdapter.policy` | implemented |
 | `funds` | account → slip | `Slip.fundPremium` | surface |
 | `escrows` | slip → purse | `Slip.premium` | surface |
@@ -114,8 +117,9 @@ a prose sketch.
 - The r-sure adapters are disabled unless `configs/rsure.json`/`rgen.json` set
   `enabled: true` and a root manifest is present. A disabled adapter returns
   `(false, "disabled")`.
-- The baseline escrow is the default. Attaching an r-sure policy is optional and does not
-  change escrow semantics.
+- The r-print commission escrow is the default settlement rail. Attaching r-sure cover is
+  optional and does not change escrow semantics: Tier 0 is a funded escrow, Tier 1 is a
+  policy, and the commission records only the reference.
 - `requireKAsset` is an opt-in publication/commission policy. The default article path
   works with a content hash alone.
 - r-sure `Claim` and r-gen `Claim` are distinct vertices; never conflate their lives.

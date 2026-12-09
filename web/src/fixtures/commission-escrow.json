@@ -10,6 +10,10 @@
   "assetId": "REV",
   "purseUri": "rho:id:fixture-purse-water",
   "coverUri": "rho:id:fixture-policy-wordings-cover",
+  "coverTier": "policy",
+  "coverTarget": 0,
+  "coverFunded": 0,
+  "coverExpiryHeight": 0,
   "total": 1000,
   "milestones": [
     {

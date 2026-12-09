@@ -15,10 +15,10 @@ use crate::{
     edition_append_term, edition_seal_term, escrow_arbitrate_term, escrow_cancel_term,
     escrow_dispute_term, escrow_expire_term, escrow_release_term, escrow_resolve_dispute_term,
     escrow_submit_term, explore_call_term, json_to_rho, proposal_accept_term,
-    proposal_attach_cover_term, proposal_cancel_term, proposal_fund_term, propose_commission_term,
-    publication_add_member_term, publication_admin_term, publication_attest_self_term,
-    publication_pause_term, publication_remove_member_term, publication_set_role_term,
-    rcash_deposit_term,
+    proposal_attach_cover_term, proposal_attach_escrow_cover_term, proposal_cancel_term,
+    proposal_fund_term, propose_commission_term, publication_add_member_term,
+    publication_admin_term, publication_attest_self_term, publication_pause_term,
+    publication_remove_member_term, publication_set_role_term, rcash_deposit_term,
 };
 
 /// One client operation. The `op` tag is camelCase; fields are camelCase.
@@ -89,6 +89,11 @@ pub enum TermRequest {
         reason_hash: String,
     },
     AttachCover {
+        proposal_uri: String,
+        op_id: String,
+        cover_uri: String,
+    },
+    AttachEscrowCover {
         proposal_uri: String,
         op_id: String,
         cover_uri: String,
@@ -306,6 +311,11 @@ pub fn build(request: &TermRequest) -> String {
             op_id,
             cover_uri,
         } => proposal_attach_cover_term(proposal_uri, op_id, cover_uri),
+        TermRequest::AttachEscrowCover {
+            proposal_uri,
+            op_id,
+            cover_uri,
+        } => proposal_attach_escrow_cover_term(proposal_uri, op_id, cover_uri),
         TermRequest::SubmitMilestone {
             escrow_uri,
             op_id,
@@ -607,6 +617,17 @@ mod tests {
                     ]),
                 ),
                 "C!(\"attachCover\"",
+            ),
+            (
+                json(
+                    "attachEscrowCover",
+                    serde_json::Map::from_iter([
+                        ("proposalUri".into(), field("rho:id:prop")),
+                        ("opId".into(), field("op1")),
+                        ("coverUri".into(), field("rho:id:escrow")),
+                    ]),
+                ),
+                "C!(\"attachEscrowCover\"",
             ),
             (
                 json(

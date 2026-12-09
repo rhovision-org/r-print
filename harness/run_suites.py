@@ -39,13 +39,14 @@ SUITES: dict[str, str] = {
     "corrections": "unit_corrections.py",
     "coordination": "unit_coordination.py",
     "cover": "unit_cover.py",
+    "cover_escrow": "unit_cover_escrow.py",
     "knowledge": "unit_knowledge.py",
     "redteam": "redteam.py",
 }
 EXPERIMENTAL: set[str] = set()
 SAFE_ONLY: set[str] = set()
 AUDIT: set[str] = {"redteam"}
-SIBLING: set[str] = {"cover", "knowledge"}
+SIBLING: set[str] = {"cover", "cover_escrow", "knowledge"}
 SAFE_CORE = sorted(set(SUITES) - EXPERIMENTAL - SAFE_ONLY - AUDIT - SIBLING)
 DEFAULT = SAFE_CORE + sorted(SAFE_ONLY)
 

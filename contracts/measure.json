@@ -32,7 +32,7 @@
       "contracts": 2
     },
     "06_rsure.rho": {
-      "bytes": 2473,
+      "bytes": 3469,
       "depth": 23,
       "contracts": 1
     },
@@ -47,12 +47,12 @@
       "contracts": 20
     },
     "20_commission.rho": {
-      "bytes": 12476,
+      "bytes": 16313,
       "depth": 30,
-      "contracts": 16
+      "contracts": 20
     },
     "21_commission_escrow.rho": {
-      "bytes": 22005,
+      "bytes": 22189,
       "depth": 35,
       "contracts": 37
     },

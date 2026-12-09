@@ -20,6 +20,7 @@ attestSelf	write	Publication@"attestSelf"	publication_attest_self_term	attestSel
 pausePublication	write	Publication@"pause"	publication_pause_term	pause	(true, Nil)	web/tests/live-client.ts	recorded
 publicationAdmin	write	Publication@"admin"	publication_admin_term	admin	(true, Nil)	web/e2e/live/journey.spec.ts	recorded
 attachCover	write	CommissionProposal@"attachCover"	proposal_attach_cover_term	attachCover	(true, Nil)	web/tests/live-client.ts	recorded
+attachEscrowCover	write	CommissionProposal@"attachEscrowCover"	proposal_attach_escrow_cover_term	attachEscrowCover	(true, Nil)	web/tests/live-client.ts	recorded
 proposeCommission	write	CommissionFactory@"propose"	propose_commission_term	propose	(true, uri)	web/tests/live-client.ts	recorded
 acceptProposal	write	CommissionProposal@"accept"	proposal_accept_term	accept	(true, Nil)	crates/rprint-cli/tests/devnet_live.rs	recorded
 fundProposal	write	CommissionProposal@"fund"	proposal_fund_term	fund	(true, uri)	crates/rprint-cli/tests/devnet_live.rs	recorded

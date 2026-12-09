@@ -306,6 +306,14 @@ enum CommissionCommand {
         #[arg(long)]
         cover: String,
     },
+    AttachEscrowCover {
+        #[arg(long)]
+        uri: String,
+        #[arg(long)]
+        op: String,
+        #[arg(long)]
+        escrow: String,
+    },
     CancelEscrow {
         #[arg(long)]
         uri: String,
@@ -919,6 +927,9 @@ fn commission_term(command: CommissionCommand) -> String {
         }
         CommissionCommand::AttachCover { uri, op, cover } => {
             sdk::proposal_attach_cover_term(&uri, &op, &cover)
+        }
+        CommissionCommand::AttachEscrowCover { uri, op, escrow } => {
+            sdk::proposal_attach_escrow_cover_term(&uri, &op, &escrow)
         }
         CommissionCommand::CancelEscrow { uri, op, reason } => {
             sdk::escrow_cancel_term(&uri, &op, &reason)

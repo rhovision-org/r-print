@@ -109,6 +109,10 @@ export interface ProposalState {
   coverPerClaimLimit?: number;
   coverAggregateRemaining?: number;
   coverInsured?: string;
+  coverTier?: "policy" | "escrow" | "";
+  coverTarget?: number;
+  coverFunded?: number;
+  coverExpiryHeight?: number;
   status: ProposalStatus;
   escrowUri: string;
   createdAtHeight: number;
@@ -126,6 +130,10 @@ export interface EscrowState {
   assetId: "REV";
   purseUri: string;
   coverUri?: string;
+  coverTier?: "policy" | "escrow" | "";
+  coverTarget?: number;
+  coverFunded?: number;
+  coverExpiryHeight?: number;
   total: number;
   milestones: Milestone[];
   graceBlocks: number;
@@ -413,6 +421,8 @@ export interface LiveConfig {
   phloPrice: number;
   processedTimeoutMs: number;
   finalityTimeoutMs: number;
+  /** How long an ambiguous admission is watched before the receipt stays pending. */
+  ambiguousTimeoutMs?: number;
   componentUris?: Record<string, string>;
   /** The pinned r-cash account factory for the live native-vault top-up. */
   rcashAccountFactoryUri?: string;
@@ -424,6 +434,33 @@ export interface LiveConfig {
  */
 export interface AccountFunding {
   fundNativeAccount(amount: number): Promise<Reply<{ ownerId: string }>>;
+}
+
+/** A read-only status check of a signed write that is still pending. */
+export interface PendingCheckResult {
+  deployId: string;
+  state: "pending" | "finalized" | "refused" | "failed";
+  blockHash?: string;
+  blockNumber?: number;
+  reply?: unknown;
+  reason?: string;
+  error?: string;
+}
+
+/**
+ * Recovery is deliberately outside `RprintApi`: it never signs or submits, so
+ * it must not appear in `API_METHODS` or the client-op map.
+ */
+export interface PendingRecovery {
+  checkPending(deployId: string): Promise<PendingCheckResult>;
+}
+
+export function isPendingRecovery(value: unknown): value is PendingRecovery {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { checkPending?: unknown }).checkPending === "function"
+  );
 }
 
 export function isAccountFunding(value: unknown): value is AccountFunding {

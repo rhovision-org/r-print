@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rprint.dev/spec/release-candidate.schema.json",
+  "title": "rprint.release-candidate/v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "candidate", "frontend", "node", "endpoint"],
+  "properties": {
+    "schema": { "const": "rprint.release-candidate/v1" },
+    "candidate": { "type": "string", "minLength": 1 },
+    "frontend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sourceSha", "build", "indexHtmlSha256"],
+      "properties": {
+        "sourceSha": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
+        "build": { "type": "string", "minLength": 1 },
+        "indexHtmlSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "wasmSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      }
+    },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sourceSha",
+        "servedVersion",
+        "binaryPath",
+        "binarySha256",
+        "networkId",
+        "shardId",
+        "genesisBlockHash",
+        "devMode"
+      ],
+      "properties": {
+        "sourceSha": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
+        "servedVersion": { "type": "string", "minLength": 1 },
+        "binaryPath": { "type": "string", "minLength": 1 },
+        "binarySha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "networkId": { "type": "string", "minLength": 1 },
+        "shardId": { "type": "string", "pattern": "^/" },
+        "genesisBlockHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "devMode": { "const": true }
+      }
+    },
+    "endpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["baseUrl", "nodeUrl", "loopback"],
+      "properties": {
+        "baseUrl": { "type": "string", "format": "uri" },
+        "nodeUrl": { "type": "string", "format": "uri" },
+        "loopback": { "const": true }
+      }
+    }
+  }
+}

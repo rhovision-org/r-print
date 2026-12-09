@@ -52,7 +52,7 @@ test.describe("fixture routes", () => {
     }
   });
 
-  test("commission proposal renders parties, milestones and the four proposal forms", async ({
+  test("commission proposal renders parties, milestones and the five proposal forms", async ({
     page,
   }) => {
     await page.goto(`/#/commission/${enc(FIXTURES.proposal)}`);
@@ -70,6 +70,7 @@ test.describe("fixture routes", () => {
       "fundProposal",
       "cancelProposal",
       "attachCover",
+      "attachEscrowCover",
     ]) {
       await expect(page.getByTestId(`form-${method}`)).toBeVisible();
     }

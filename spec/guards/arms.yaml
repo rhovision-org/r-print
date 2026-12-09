@@ -49,6 +49,8 @@ shared_atoms:
   contracts/src/deploy/06_rsure.rho:
     - disabled
     - distribution-factory
+    - escrow membership
+    - escrow-book
     - line-factory
     - membership
     - policy-factory
@@ -192,6 +194,18 @@ arms:
     modeled_atoms: [asset, cover, insured, not owner, paused, policy, policy status, role, rsure adapter, status]
     unmodelled_atoms: []
     note: the policy facts are a boundary read; the guard checks active, insured, asset and single assignment
+
+  - id: commission.attachEscrowCover
+    source: contracts/src/deploy/20_commission.rho
+    contract: CommissionProposal
+    arm: attachEscrowCover
+    cell: CommissionProposal
+    status: proved
+    guard_eq: RPrint.escrowCoverAttach_guard_eq
+    atoms: [asset, cover, escrow, escrow membership, escrow status, insured, not owner, role, rsure adapter, status]
+    modeled_atoms: [asset, cover, escrow, escrow membership, escrow status, insured, not owner, role, rsure adapter, status]
+    unmodelled_atoms: []
+    note: the funded escrow fact is a boundary read; the guard checks funded status, insured, asset and single assignment across both tiers
 
   - id: escrow.factory.createFunded
     source: contracts/src/deploy/21_commission_escrow.rho

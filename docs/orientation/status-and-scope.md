@@ -14,7 +14,11 @@ browser fixture suite covers every route and write form with the node and WASM b
 live Chromium journey records 18 steps, 14 finalized writes and 1 refusal on the local
 devnet, including a native-vault r-cash deposit and a funded commission. CI dispatch
 45270193372 independently recorded 27 fixture tests, 18/18 suites, 11/11 live-client steps
-and the earlier 13-step browser journey on the pinned node build `e2d073d`. The r-sure cover
+and the earlier 13-step browser journey on the pinned node build `e2d073d`. A receipt-based
+write-safety layer now persists each signed deploy before the POST and settles it only on its
+original chain; 208 vitest and 30 fixture tests are recorded locally, and the live recovery
+and pinned release runs are owed. See
+[client write safety](../reference/client-write-safety.md). The r-sure cover
 and r-gen knowledge arms verify their full chains. On 2026-11-24 a fresh local 40403 devnet
 recorded 19/19 suites (259 assertions), 2/2 real-sibling suites (43 assertions), the CLI
 cover + knowledge journey and a 12-step web live smoke; the CI dispatch is pending because
@@ -23,8 +27,9 @@ A Lean 4.12 model covers publication authority, commission escrow, article lifec
 seal, coordination records and the two sibling ties. M15 adds a 26-invariant rigor ledger, a
 33-arm guard bridge, a 29-pair race matrix, a 20-arm `proved-conformance` bundle and an
 internal adversarial audit (10 findings, 14 red-team probes, 47 HAZOP rows, 31 capability
-rows). The audit is an internal maintainer review, not an independent audit. All are local or
-CI Docker results, not a public testnet or mainnet claim.
+rows); M16 adds the Tier-0 escrow cover and the 34th guard arm. The audit is an internal
+maintainer review, not an independent audit. All are local or CI Docker results, not a public
+testnet or mainnet claim.
 
 ## Labels
 
@@ -56,6 +61,8 @@ Never read "implemented" as "audited", "production-ready" or "safe for real valu
 | Named integration graph | `make check-graph` |
 | Live client layer | `make client-check`; `make client-live`; `make cli-live`; recorded `deployments/live-client-results.json` |
 | Browser e2e layer | `make web-e2e-fixture`; `make web-e2e-live`; recorded `deployments/browser-e2e-results.json` |
+| Client write safety | receipt before POST, finality-gated settlement, read-only recovery; 208 vitest and 30 fixture tests recorded locally |
+| Pinned release acceptance | `make web-e2e-release-acceptance PIN=…`; `owed` until `deployments/release-acceptance-results.json` exists at the cited head |
 | Lean 4 formal model | `make formal-check`; 239 theorems, 90 vectors, 46 flow rules, 20 `proved-conformance` rules, 16 core arms; `spec/lean/RPrint/Audit.lean` |
 | Rigor ledger and guard bridge | `make check-rigor`, `make check-guard-bridge`, `make check-race-matrix`, `make check-conformance`; 26 invariants, 33 guard arms, 29 pairs, 20 conformance arms |
 | Internal adversarial audit | `make check-audit check-closeout check-hazop check-redteam-results`; 10 findings, 6 close-out rows, 14 probes, 47 HAZOP rows |
@@ -64,13 +71,15 @@ Never read "implemented" as "audited", "production-ready" or "safe for real valu
 
 The r-sure adapter (`configs/rsure.json`) and r-gen adapter (`configs/rgen.json`) are
 `enabled: false` by default. `health` returns `(false, "disabled")`. The cover and knowledge
-arms still read the entity by URI, so a publication can attach a policy or a K-Asset without a
-configured sibling root; a credential is read from `Credential("get")` and the arm is refused
-when the r-gen root is disabled. `make install-with-siblings` enables both roots and fails
-closed if a manifest is missing. The recorded local campaign installed both roots and passed
-2/2 sibling suites; r-gen state URIs are normalised with `.toString()` before comparison, and
-r-gen's root `resolve` takes `(key, ret)` while r-sure's takes `(key, minVersion, ret)`. The
-full broker/underwriting/claim flow is not enabled.
+arms still read the entity by URI, so a publication can attach a Tier-0 r-sure escrow, a
+Tier-1 policy or a K-Asset without a configured sibling root; a credential is read from
+`Credential("get")` and the arm is refused when the r-gen root is disabled.
+`make install-with-siblings` enables both roots and fails closed if a manifest is missing. The
+2026-12-03 local campaign installed both roots at r-sure `3d002a9` and passed 3/3 sibling
+suites (`cover`, `cover_escrow`, `knowledge`). r-gen state URIs and r-sure escrow-book entries
+are normalised with `.toString()` before comparison, and r-gen's root `resolve` takes
+`(key, ret)` while r-sure's takes `(key, minVersion, ret)`. The full broker/underwriting/claim
+flow is not enabled.
 
 ## What is design
 

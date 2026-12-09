@@ -29,6 +29,10 @@
   "requireFactCheck": true,
   "coverUri": "rho:id:fixture-policy-wordings-cover",
   "coverStatus": "active",
+  "coverTier": "policy",
+  "coverTarget": 0,
+  "coverFunded": 0,
+  "coverExpiryHeight": 0,
   "status": "accepted",
   "escrowUri": "rho:id:fixture-escrow-water",
   "createdAtHeight": 1400

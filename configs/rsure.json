@@ -1,5 +1,5 @@
 {
-  "pinned_commit": "0da5d0436e5f33eec3de20adb887ece4b1edcad3",
+  "pinned_commit": "3d002a9e013457ad1799b8b4b4c115b4e93d8629",
   "min_version": 1,
   "sibling_dir": "RSure",
   "root_manifest_path": "deployments/devnet.json",
@@ -9,7 +9,8 @@
     "component:slip-factory",
     "component:distribution-factory",
     "component:policy-factory",
-    "component:line-factory"
+    "component:line-factory",
+    "component:escrow-book"
   ],
   "enabled": false
 }

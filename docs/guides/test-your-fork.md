@@ -22,7 +22,9 @@
 | Parser | `make parse-check` | The target node parses every rendered term |
 | Behaviour | `make unit-all` | The devnet campaign |
 | Browser fixture | `make web-e2e-fixture` | Every route and write form in Chromium with no node or WASM |
-| Browser live | `make web-e2e-live` | The real browser → WASM → node journey on a devnet |
+| Browser live | `make web-e2e-live` | The real browser → WASM → node journey and lost-response recovery on a devnet |
+| Client write safety | `npm --prefix web test -- --run` | Receipt-before-POST, admission classification, finality settlement, recovery UI |
+| Pinned release acceptance | `make web-e2e-release-acceptance PIN=…` | Artifact digests, chain identity, one-POST recovery against a pinned candidate |
 
 ## Add a suite
 
@@ -46,10 +48,10 @@ The sibling harnesses share the r-print `.devnet/keys.json` through `RSHARE_KEYS
 ```sh
 make devnet-up rcash-keys rcash-bootstrap keys
 make siblings-venv
-make siblings-install                  # r-sure 0da5d04, then r-gen bcc840c --fresh
+make siblings-install                  # r-sure 3d002a9, then r-gen bcc840c --fresh
 make install-with-siblings             # r-print with both roots enabled
-make sibling-fixture                   # real policy and Claim/KAsset/Provenance artifacts
-make sibling-suites-strict             # unit_cover and unit_knowledge
+make sibling-fixture                   # real policy, escrow and Claim/KAsset/Provenance artifacts
+make sibling-suites-strict             # unit_cover, unit_cover_escrow and unit_knowledge
 make client-live RPRINT_SIBLINGS=1     # full client journey
 make cli-live RPRINT_SIBLINGS=1        # cover and knowledge journey
 ```
@@ -71,6 +73,23 @@ artifact) from a healthy devnet.
    `make lean-vectors-write`; commit the regenerated `spec/vectors/lean.json`.
 5. Run `make formal-check` and `make check-flows-strict`; a `def` or constructor is not a
    `proved-model` target.
+
+## Add a write-safety case
+
+A change to a signed write updates `docs/reference/client-write-safety.md` and adds the
+matching case in the same commit.
+
+1. Cover both admission branches: a definite refusal (settles `rejected`) and an ambiguous
+   reply (keeps the receipt pending).
+2. Cover the settlement branches: included-but-unfinalized, same-block success, a different
+   block on re-read, a finalized error, and a genesis mismatch.
+3. Test the fail-closed path: if the receipt cannot be stored, assert `submit` was never
+   called (`transport.submitted.length === 0`).
+4. For the browser layer, seed a receipt and assert the Deploy page's pending row and its
+   disabled Check button in fixture mode; add a live lost-response case with exactly one
+   POST when the change touches the real transport.
+5. Never add recovery methods to `API_METHODS`; `make check-client-ops` enforces the exact
+   read/write partition.
 
 ## Golden transcripts
 
