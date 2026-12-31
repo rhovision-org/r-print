@@ -9,7 +9,9 @@ route_guard() {
   test -z "$(ip -6 route show default)"
 }
 
-if [[ "$1" == daemon ]]; then
+if [[ "$1" == daemon || "$1" == ordinary-daemon ]]; then
+  phase=suite
+  if [[ "$1" == ordinary-daemon ]]; then phase=ordinary-suite; fi
   shift
   workspace="$1"; scratch="$2"; uid="$3"; gid="$4"; user_home="$5"; user_path="$6"; shift 6
   test "$EUID" = 0
@@ -40,12 +42,12 @@ if [[ "$1" == daemon ]]; then
     PATH="$user_path" HOME="$user_home" DOCKER_HOST="$DOCKER_HOST" \
     RPRINT_WORKSPACE="$workspace" RPRINT_DOCKER_ROOT="$scratch/docker" \
     CARGO_NET_OFFLINE=true npm_config_offline=true \
-    bash "$workspace/tools/run_current_d1_qualification.sh" suite
+    bash "$workspace/tools/run_current_d1_qualification.sh" "$phase"
   route_guard
   exit 0
 fi
 
-test "$1" = suite
+[[ "$1" == suite || "$1" == ordinary-suite ]]
 test "$EUID" != 0
 cd "$RPRINT_WORKSPACE"
 route_guard
@@ -79,22 +81,31 @@ make rcash-bootstrap NODE="$RPRINT_NODE"
 make keys
 make siblings-install NODE="$RPRINT_NODE"
 make install-with-siblings NODE="$RPRINT_NODE"
+check_clients_and_suites() {
+  make client-live NODE="$RPRINT_NODE" RPRINT_SIBLINGS=1
+  make cli-live NODE="$RPRINT_NODE" RPRINT_SIBLINGS=1
+  make web-e2e-live NODE="$RPRINT_NODE"
+  route_guard
+  curl -fsS "$RPRINT_NODE/api/v1/status" > qualification/terminal-status.json
+  curl -fsS "$RPRINT_NODE/api/v1/shards" > qualification/terminal-shards.json
+  jq -e --arg network "$RPRINT_NETWORK" '.networkId==$network and .shardId=="/root" and .devMode==true and .peers==0' qualification/terminal-status.json
+  jq -e --arg genesis "$RPRINT_GENESIS_HASH" '[.shards[] | select(.shardId=="/root") | .genesisHash] == [$genesis]' qualification/terminal-shards.json
+  jq -e '(.results|length)==19 and all(.results[];.status=="pass")' deployments/suite-results.json
+  jq -e '(.results|length)==2 and all(.results[];.status=="pass")' deployments/sibling-suite-results.json
+  jq -e '.pass==true and (.deploys|length)==12 and all(.deploys[];.status=="finalized")' deployments/live-client-results.json
+  jq -e '.pass==true and (.methods|length)==5 and (.steps|length)==9' deployments/cli-live-results.json
+  jq -e '.pass==true and (.steps|length)==13 and .finalized==10 and .refused==1' deployments/browser-e2e-results.json
+}
+
 make unit-all
 make sibling-suites-strict
+if [[ "$1" == ordinary-suite ]]; then
+  check_clients_and_suites
+  printf '%s\n' '{"ordinary":true,"release_qualified":false}' > qualification/ordinary.json
+  exit 0
+fi
 make redteam
 make check-redteam-results
-make client-live NODE="$RPRINT_NODE" RPRINT_SIBLINGS=1
-make cli-live NODE="$RPRINT_NODE" RPRINT_SIBLINGS=1
-make web-e2e-live NODE="$RPRINT_NODE"
-route_guard
-curl -fsS "$RPRINT_NODE/api/v1/status" > qualification/terminal-status.json
-curl -fsS "$RPRINT_NODE/api/v1/shards" > qualification/terminal-shards.json
-jq -e --arg network "$RPRINT_NETWORK" '.networkId==$network and .shardId=="/root" and .devMode==true and .peers==0' qualification/terminal-status.json
-jq -e --arg genesis "$RPRINT_GENESIS_HASH" '[.shards[] | select(.shardId=="/root") | .genesisHash] == [$genesis]' qualification/terminal-shards.json
-jq -e '(.results|length)==19 and all(.results[];.status=="pass")' deployments/suite-results.json
-jq -e '(.results|length)==2 and all(.results[];.status=="pass")' deployments/sibling-suite-results.json
+check_clients_and_suites
 jq -e '.pass==true and (.results|length)==14' deployments/redteam-results.json
-jq -e '.pass==true and (.deploys|length)==12 and all(.deploys[];.status=="finalized")' deployments/live-client-results.json
-jq -e '.pass==true and (.methods|length)==5 and (.steps|length)==9' deployments/cli-live-results.json
-jq -e '.pass==true and (.steps|length)==13 and .finalized==10 and .refused==1' deployments/browser-e2e-results.json
 printf '{"completed":true}\n' > qualification/result.json

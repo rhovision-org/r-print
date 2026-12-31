@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import actors
 from assertions import (call, component_uri, expect, expect_ok,
                         expect_refusal, one)
 from preflight import require_devnet
@@ -30,6 +31,15 @@ def main() -> int:
     expect_ok("REV issuer", issuer)
     if len(issuer) < 3:
         raise AssertionError(f"issuer reply shape: {issuer!r}")
+
+    # A deposit reports the new balance. Test two distinct increments on the
+    # same account and read both results back through the normal account API.
+    before = actors.balance()
+    for delta in (37, 13):
+        credited = actors.fund("deployer", delta)
+        expect("branded REV deposit delta", credited - before, delta)
+        expect("account readback", actors.balance(), credited)
+        before = credited
 
     unknown = one(call(payments, "issuer", '"NOPE"'))
     expect_refusal("unknown asset", unknown, "asset")

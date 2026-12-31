@@ -17,6 +17,16 @@
 | Capability in state | forbidden | Keep purses and tokens in closures |
 | Integer money | required | No floats; bps denominator 10000 |
 
+## Native REV amounts
+
+The pinned rail returns an issuer brand and a natural number together. The payments
+adapter checks both fields after a withdrawal. The escrow checks the measured payment
+against the proposal total and requires the same branded balance after deposit into
+its new purse. Any mismatch after withdrawal aborts the deploy. A balance read exposes
+the integer only after verifying the brand and a nonnegative amount. Funding an
+existing account may return a larger balance because the deposit reply includes its
+previous funds.
+
 ## Size strategy
 
 `10_publication.rho` and `11_publication_cell.rho` are split to keep the factory and the

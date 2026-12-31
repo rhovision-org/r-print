@@ -184,9 +184,14 @@ contract adminGuard(@domain, @nonce, @action, @args, @sigs,
                             @issuer!("getAmountOf", payment, *mCh) |
                             for (@m <- mCh) {
                               match m {
-                                (true, measured) => {
-                                  if (measured != amount) { 1/0 }
-                                  else { ret!((true, payment)) }
+                                (true, (actualBrand, measured)) => {
+                                  match measured {
+                                    Int => {
+                                      if (actualBrand != brand || measured < 0 || measured != amount) { 1/0 }
+                                      else { ret!((true, payment)) }
+                                    }
+                                    _ => { 1/0 }
+                                  }
                                 }
                                 _ => { 1/0 }
                               }

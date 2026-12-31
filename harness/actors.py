@@ -170,7 +170,7 @@ new rl(`rho:registry:lookup`), rootCh, afCh, ac, oCh,
 
 def fund(name: str, amount: int = 2_000) -> int:
     """Mint REV into an actor's r-cash account and return the new balance."""
-    if amount < 1 or amount > 100_000:
+    if type(amount) is not int or amount < 1 or amount > 100_000:
         raise ValueError("funding amount must be 1..100000")
     term = f"""
 new rl(`rho:registry:lookup`), rootCh, afCh, ac, oCh, fCh, bCh,
@@ -194,16 +194,38 @@ new rl(`rho:registry:lookup`), rootCh, afCh, ac, oCh, fCh, bCh,
                   @revIssuer!("makeEmptyPurse", *purseCh) |
                   for (@(true, purse) <- purseCh) {{
                     @purse!("revFund", *deployerId, 100000, *fundCh) |
-                    for (@_ <- fundCh) {{
-                      @purse!("withdraw", (revBrand, {amount}), *wdCh) |
-                      for (@(true, payment) <- wdCh) {{
-                        @facet!("deposit", payment, *depCh) |
-                        for (@d <- depCh) {{
-                          match d {{
-                            (true, balance) => {{ deployId!([ownerId, balance]) }}
-                            _ => {{ deployId!(d) }}
-                          }}
+                    for (@funded <- fundCh) {{
+                      match funded {{
+                        (true, (fundBrand, 100000)) => {{
+                          if (fundBrand == revBrand) {{
+                            @purse!("withdraw", (revBrand, {amount}), *wdCh) |
+                            for (@withdrawn <- wdCh) {{
+                              match withdrawn {{
+                                (true, payment) => {{
+                                  @facet!("deposit", payment, *depCh) |
+                                  for (@d <- depCh) {{
+                                    match d {{
+                                      (true, (depositBrand, balance)) => {{
+                                        if (depositBrand == revBrand) {{
+                                          match balance {{
+                                            Int => {{
+                                              if (balance >= {amount}) {{ deployId!([ownerId, balance]) }}
+                                              else {{ deployId!((false, "invalid deposit balance")) }}
+                                            }}
+                                            _ => {{ deployId!((false, "invalid deposit balance")) }}
+                                          }}
+                                        }} else {{ deployId!((false, "foreign deposit brand")) }}
+                                      }}
+                                      _ => {{ deployId!((false, "invalid deposit reply", d)) }}
+                                    }}
+                                  }}
+                                }}
+                                _ => {{ deployId!((false, "withdraw failed", withdrawn)) }}
+                              }}
+                            }}
+                          }} else {{ deployId!((false, "foreign funding brand")) }}
                         }}
+                        _ => {{ deployId!((false, "invalid funding reply", funded)) }}
                       }}
                     }}
                   }}
@@ -219,7 +241,8 @@ new rl(`rho:registry:lookup`), rootCh, afCh, ac, oCh, fCh, bCh,
 }}
 """
     reply = one(term, key=name, phlo_limit=2_000_000)
-    if not (isinstance(reply, list) and len(reply) == 2 and isinstance(reply[1], int)):
+    if not (isinstance(reply, list) and len(reply) == 2 and reply[0] == address(name)
+            and type(reply[1]) is int and reply[1] >= amount):
         raise AssertionError(f"fund {name}: {reply!r}")
     return reply[1]
 
@@ -245,7 +268,8 @@ new rl(`rho:registry:lookup`), rootCh, afCh, ac, oCh, bCh,
 }}
 """
     reply = one(term, key=name, phlo_limit=2_000_000)
-    if not (isinstance(reply, tuple) and reply[0] is True and isinstance(reply[1], int)):
+    if not (isinstance(reply, tuple) and len(reply) == 2 and reply[0] is True
+            and type(reply[1]) is int and reply[1] >= 0):
         raise AssertionError(f"balance {name}: {reply!r}")
     return reply[1]
 

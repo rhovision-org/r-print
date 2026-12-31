@@ -20,6 +20,7 @@ jobs:
       - run: make spec-check
       - run: make test-redteam-checker
       - run: python3 -m unittest discover -s tools -p test_d1_identity.py -v
+      - run: python3 -m unittest discover -s tools -p test_native_funding.py -v
 
   formal:
     runs-on: ubuntu-latest
@@ -133,7 +134,11 @@ jobs:
           if-no-files-found: ignore
 
   devnet:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    name: ${{ github.event_name == 'pull_request' && 'devnet (ordinary integration)' || 'devnet' }}
+    if: >-
+      github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'aria/rprint-current-qualified-dependencies-20261231')
     runs-on: ubuntu-latest
     timeout-minutes: 150
     permissions:
@@ -142,7 +147,8 @@ jobs:
     env:
       RCASH_COMMIT: 9bcc2121d438bb205e3d44a0fc3e45a2bac22cf1
       RHOLO_COMMIT: 54bcb4c041f63dd7fbd5042de56acbf610bf3f8d
-      RSURE_COMMIT: ecc8dc96bfb6f0389bdcbafc562742447b7c172a
+      RPRINT_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      RSURE_COMMIT: d4080c2a9fa4d594a7f36e005e5b99ebd269f8f4
       RGEN_COMMIT: 953851b174e1d117d29cb91245547dfd1e73de28
       RHOLO_RUN: '52948810041'
       RHOLO_ARTIFACT: '18322534076'
@@ -151,6 +157,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.RPRINT_COMMIT }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -196,7 +203,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p qualification "$RUNNER_TEMP/d1-runtime"
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$RPRINT_COMMIT"
           test "$(git -C rholo rev-parse HEAD)" = "$RCASH_COMMIT"
           test "$(git -C rnode-rust rev-parse HEAD)" = "$RHOLO_COMMIT"
           test "$(git -C siblings/RSure rev-parse HEAD)" = "$RSURE_COMMIT"
@@ -228,7 +235,7 @@ jobs:
           test "$(awk 'NR==1{print $1}' "$RUNNER_TEMP/d1-runtime/rnode.sha256")" = "$RHOLO_BINARY_SHA256"
           printf '%s  %s\n' "$RHOLO_BINARY_SHA256" "$RUNNER_TEMP/d1-runtime/rnode" | sha256sum -c
           chmod 755 "$RUNNER_TEMP/d1-runtime/rnode"
-          jq -n --arg print "$GITHUB_SHA" --arg cash "$RCASH_COMMIT" --arg node "$RHOLO_COMMIT" \
+          jq -n --arg print "$RPRINT_COMMIT" --arg cash "$RCASH_COMMIT" --arg node "$RHOLO_COMMIT" \
             --arg sure "$RSURE_COMMIT" --arg gen "$RGEN_COMMIT" --arg zip "$RHOLO_ZIP_SHA256" --arg bin "$RHOLO_BINARY_SHA256" \
             '{rprint:$print,rcash:$cash,rholo:$node,rsure:$sure,rgen:$gen,zip_sha256:$zip,binary_sha256:$bin}' > qualification/provenance.json
       - name: Prepare exact runtime-only image and all test dependencies
@@ -259,7 +266,17 @@ jobs:
           npm ci --prefix web --no-audit --no-fund
           make client-wasm-node client-wasm-pack
           (cd web && npx playwright install --with-deps chromium)
+      - name: Verify ordinary PR integration on the isolated devnet
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          sudo unshare --net --mount --propagation private -- \
+            bash tools/run_current_d1_qualification.sh ordinary-daemon "$GITHUB_WORKSPACE" "$RUNNER_TEMP" \
+              "$(id -u)" "$(id -g)" "$HOME" "$PATH"
+          jq -e '.ordinary == true and .release_qualified == false' qualification/ordinary.json
+          test ! -e qualification/result.json
       - name: Execute full current D1 campaign in isolated network namespace
+        if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
           sudo unshare --net --mount --propagation private -- \
@@ -270,7 +287,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: current-d1-qualification
+          name: ${{ github.event_name == 'pull_request' && 'current-d1-ordinary' || 'current-d1-qualification' }}
           path: |
             qualification/
             web/playwright-report/

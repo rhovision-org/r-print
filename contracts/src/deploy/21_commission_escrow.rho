@@ -189,48 +189,64 @@ in {
                                   (true, payment) => {
                                     @issuer!("getAmountOf", payment, *mCh) |
                                     for (@m0 <- mCh) {
-                                      match m0 {
-                                        (true, measured) => {
-                                          if (measured != proposal.get("total")) { 1/0 }
+                                      // A fresh purse must hold exactly the payment just measured.
+                                      if (m0 != (true, (brand, proposal.get("total")))) { 1/0 }
+                                      else {
+                                        @purse!("deposit", payment, *dCh) |
+                                        for (@deposited <- dCh) {
+                                          if (deposited != m0) { 1/0 }
                                           else {
-                                            @purse!("deposit", payment, *dCh) |
-                                            for (@_ <- dCh) {
-                                              new PurseKeeper, kUriCh in {
-                                                contract PurseKeeper(@"balance", ret3) = {
-                                                  @purse!("getCurrentAmount", *ret3)
-                                                } |
-                                                contract PurseKeeper(@"pay", @toId, @amount, ret3) = {
-                                                  new w2, p2, d2 in {
-                                                    @purse!("withdraw", (brand, amount), *w2) |
-                                                    for (@w2r <- w2) {
-                                                      match w2r {
-                                                        (true, payment2) => {
-                                                          resolveComponent!("component:payments", *p2) |
-                                                          for (@p2r <- p2) {
-                                                            match p2r {
-                                                              (true, Payments2) => {
-                                                                @Payments2!("refundPayment", toId, "REV", payment2, *d2) |
-                                                                for (@d2r <- d2) { ret3!(d2r) }
-                                                              }
-                                                              _ => { 1/0 }
-                                                            }
+                                            new PurseKeeper, kUriCh in {
+                                              contract PurseKeeper(@"balance", ret3) = {
+                                                new amountCh in {
+                                                  @purse!("getCurrentAmount", *amountCh) |
+                                                  for (@reply <- amountCh) {
+                                                    match reply {
+                                                      (true, (actualBrand, value)) => {
+                                                        match (actualBrand == brand, value) {
+                                                          (true, Int) => {
+                                                            if (value >= 0) { ret3!((true, value)) }
+                                                            else { ret3!((false, "invalid balance")) }
                                                           }
+                                                          _ => { ret3!((false, "invalid balance")) }
                                                         }
-                                                        _ => { 1/0 }
                                                       }
+                                                      (false, _) => { ret3!(reply) }
+                                                      _ => { ret3!((false, "invalid balance")) }
                                                     }
                                                   }
-                                                } |
-                                                rs!(bundle+{*PurseKeeper}, *kUriCh) |
-                                                for (@purseUri <- kUriCh) {
-                                                  escrowSpawn!(fs, proposal, funderId, opId,
-                                                               purseUri, brand, 0, *ret)
                                                 }
+                                              } |
+                                              contract PurseKeeper(@"pay", @toId, @amount, ret3) = {
+                                                new w2, p2, d2 in {
+                                                  @purse!("withdraw", (brand, amount), *w2) |
+                                                  for (@w2r <- w2) {
+                                                    match w2r {
+                                                      (true, payment2) => {
+                                                        resolveComponent!("component:payments", *p2) |
+                                                        for (@p2r <- p2) {
+                                                          match p2r {
+                                                            (true, Payments2) => {
+                                                              @Payments2!("refundPayment", toId, "REV", payment2, *d2) |
+                                                              for (@d2r <- d2) { ret3!(d2r) }
+                                                            }
+                                                            _ => { 1/0 }
+                                                          }
+                                                        }
+                                                      }
+                                                      _ => { 1/0 }
+                                                    }
+                                                  }
+                                                }
+                                              } |
+                                              rs!(bundle+{*PurseKeeper}, *kUriCh) |
+                                              for (@purseUri <- kUriCh) {
+                                                escrowSpawn!(fs, proposal, funderId, opId,
+                                                             purseUri, brand, 0, *ret)
                                               }
                                             }
                                           }
                                         }
-                                        _ => { 1/0 }
                                       }
                                     }
                                   }
