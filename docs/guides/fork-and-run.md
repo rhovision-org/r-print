@@ -15,7 +15,7 @@
 - optional sibling checkouts of r-sure (`../RSure`) and r-gen (`../RGen`) for the cover and
   knowledge campaign; `SIBLINGS_DIR` overrides the parent directory
 
-The D1 candidate pins r-cash at `9ab393a2` and `rchain-crypto` at rholo `841cb84`. Historical
+The D1 candidate pins r-cash at `9bcc2121` and `rchain-crypto` at rholo `841cb84`. Historical
 pre-D1 evidence used r-cash `49b441d`; that evidence is not a current-node qualification. The local node
 checkout used for the recorded campaign was rholo node `0.1.0` build `8fe0136` on port
 50403.

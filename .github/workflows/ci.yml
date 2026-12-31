@@ -140,9 +140,9 @@ jobs:
       contents: read
       actions: read
     env:
-      RCASH_COMMIT: 9ab393a2f2a6126855aed40026bec579814bb0c7
+      RCASH_COMMIT: 9bcc2121d438bb205e3d44a0fc3e45a2bac22cf1
       RHOLO_COMMIT: 54bcb4c041f63dd7fbd5042de56acbf610bf3f8d
-      RSURE_COMMIT: 0da5d0436e5f33eec3de20adb887ece4b1edcad3
+      RSURE_COMMIT: 05d6ce319ee8e78915b3b656bfa1ab67b63fe7b8
       RGEN_COMMIT: bcc840c25e334048bef390823a21aaf7e209d15b
       RHOLO_RUN: '52948810041'
       RHOLO_ARTIFACT: '18322534076'
