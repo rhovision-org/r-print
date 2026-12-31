@@ -17,6 +17,8 @@ export interface SignOptions {
   phloLimit: number;
   phloPrice: number;
   shard: string;
+  network: string;
+  genesisHash: string;
   timestampMillis?: number;
 }
 

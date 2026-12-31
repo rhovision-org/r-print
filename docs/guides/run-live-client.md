@@ -1,6 +1,6 @@
 # Run the live client
 
-> **Status:** Implemented. Devnet-only. The recorded smoke is in
+> **Status:** Devnet-only. The historical pre-D1 smoke is in
 > [verification](../reference/verification.md).
 
 Live mode turns the reference client into a real client. It is off by default; fixture mode
@@ -15,7 +15,10 @@ keeps the book and CI usable with no node.
 
 ```sh
 make venv
-make devnet-up rcash-keys rcash-bootstrap keys install
+make devnet-up
+# Set RPRINT_NETWORK and RPRINT_GENESIS_HASH to the reviewed, freshly constructed local chain identity.
+# Do not substitute a value obtained from an arbitrary remote node.
+make rcash-keys rcash-bootstrap keys install
 ```
 
 The install writes `deployments/devnet.json`. Its `root_uri` is the directory the client uses
@@ -31,7 +34,9 @@ npm --prefix web run dev              # http://localhost:5173
 
 Open Network settings and choose **Live**. Set the node URL (the devnet default is
 `http://localhost:40403`; a local campaign may use `50403`), the shard (`/root`), and the root
-URI. You can paste `deployments/devnet.json` and press **Use root_uri**. Save.
+URI. Enter the reviewed network id and genesis hash (64 hex characters) from the same chain.
+A missing or mismatched identity refuses the write; no pre-D1 signing fallback is available.
+You can paste `deployments/devnet.json` and press **Use root_uri**. Save.
 
 The status banner should say "Live mode" and show the wallet as locked.
 
@@ -63,7 +68,8 @@ The forms are on the screens that own the entity:
 
 Every form generates an operation id you can edit. Writes are shown in **Deploy** with the
 deploy id, block, status and reply. A form is complete only when the deploy is **finalized**
-and the reply is `(true, …)`. A refusal is a successful deploy carrying `(false, reason)`.
+and the reply is `(true, …)`. The D1 client verifies exact deploy membership and absence of
+merge rejection or execution error, then checks finality and the terminal chain identity. A refusal is a successful deploy carrying `(false, reason)`.
 
 ## Multisig
 
@@ -83,7 +89,8 @@ one:
 ```sh
 rprint --node http://localhost:50403 read --uri "$PUB" --arm info
 rprint --node http://localhost:50403 submit --term - --keystore key.json \
-  --password-env RPRINT_PASSWORD < term.rho
+  --password-env RPRINT_PASSWORD --shard /root \
+  --network "$RPRINT_NETWORK" --genesis-hash "$RPRINT_GENESIS_HASH" < term.rho
 rprint wallet sign-payload --keystore key.json --password-env RPRINT_PASSWORD \
   --payload "$PAYLOAD"
 ```

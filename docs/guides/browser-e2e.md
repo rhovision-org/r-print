@@ -79,6 +79,8 @@ rendering.
 |---|---|
 | `RPRINT_E2E_LIVE=1` | Required to run the live test; the Make target sets it |
 | `RPRINT_NODE` | Node URL, default `http://localhost:40403` |
+| `RPRINT_NETWORK` | Reviewed fixture network id, required for D1 signing |
+| `RPRINT_GENESIS_HASH` | Reviewed fixture genesis, required for D1 signing |
 | `RPRINT_ROOT` | Optional root URI; otherwise read from `deployments/devnet.json` |
 | `RPRINT_REPO` | Repository root for the manifest and result file; the Make target sets it |
 
@@ -90,9 +92,10 @@ manifest or WASM is unhealthy, the test fails.
 The `web` job installs Chromium, runs `make web-e2e-fixture` before building WASM, then runs
 typecheck, vitest and the production build. It uploads `playwright-fixture` on every run.
 
-The `devnet` job runs the fixture and live suites against the Docker devnet after the 18
-suites and the Node/CLI smokes, with `NODE=http://127.0.0.1:40403`. It uploads
-`browser-e2e` with both Playwright reports and `deployments/browser-e2e-results.json`.
+The current D1 `devnet` job is manual/scheduled, using an exact pinned node artifact
+and a fresh Docker daemon inside an isolated network namespace. It runs the full suites,
+Node/CLI smokes and browser journey at `NODE=http://127.0.0.1:40403`, then uploads
+`current-d1-qualification` with provenance, fixture identity, suite receipts and Playwright results.
 The live suite is `not_run` when the dispatch/schedule job is not invoked, never a pass.
 
 The recorded dispatch run

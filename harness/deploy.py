@@ -31,6 +31,8 @@ NODE = os.environ.get("RPRINT_NODE", _CFG.get("node", "http://localhost:40403"))
 ADMIN = os.environ.get("RPRINT_ADMIN", _CFG.get("admin_node", "http://localhost:40405"))
 CONTAINER = os.environ.get("RPRINT_CONTAINER", "devnet-bootstrap")
 SHARD = os.environ.get("RPRINT_SHARD", _CFG.get("shard_id", "/root"))
+NETWORK = os.environ.get("RPRINT_NETWORK", "")
+GENESIS_HASH = os.environ.get("RPRINT_GENESIS_HASH", "")
 PHLO_LIMIT = int(os.environ.get("RPRINT_PHLO_LIMIT", _CFG.get("phlo_limit", 4000000)))
 PHLO_PRICE = int(os.environ.get("RPRINT_PHLO_PRICE", _CFG.get("phlo_price", 1)))
 DEPLOY_RE = re.compile(r"DeployId is:\s*([0-9a-fA-F]+)")
@@ -49,6 +51,20 @@ def http_json(method: str, url: str, body=None, timeout: float = 30.0):
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         raw = resp.read().decode()
     return json.loads(raw) if raw.strip() else {}
+
+
+def verify_identity() -> None:
+    """A fresh disposable fixture supplies reviewed identity; never adopt a remote one."""
+    if not NETWORK or not SHARD or not re.fullmatch(r"[0-9a-fA-F]{64}", GENESIS_HASH):
+        raise DevnetError("RPRINT_NETWORK and RPRINT_GENESIS_HASH must name the reviewed fixture")
+    status = http_json("GET", f"{NODE}/api/v1/status")
+    if status.get("networkId") != NETWORK or status.get("shardId") != SHARD:
+        raise DevnetError("node network/shard differs from the reviewed fixture")
+    shards = http_json("GET", f"{NODE}/api/v1/shards")
+    actual = [row.get("genesisHash") for row in shards.get("shards", [])
+              if row.get("shardId") == SHARD]
+    if len(actual) != 1 or not isinstance(actual[0], str) or actual[0].lower() != GENESIS_HASH.lower():
+        raise DevnetError("node genesis differs from the reviewed fixture")
 
 
 def height() -> int:
@@ -72,12 +88,13 @@ def write_term(term: str) -> str:
 
 def deploy(term: str, secret: str, phlo_limit: int = PHLO_LIMIT,
            phlo_price: int = PHLO_PRICE, valid_after: int | None = None) -> str:
+    verify_identity()
     vabn = height() if valid_after is None else valid_after
     path = write_term(term)
     proc = docker_exec([
         "rnode", "--grpc-host", "localhost", "deploy",
         "--phlo-limit", str(phlo_limit), "--phlo-price", str(phlo_price),
-        "--private-key", secret, "--shard-id", SHARD,
+        "--private-key", secret, "--shard-id", SHARD, "--genesis-hash", GENESIS_HASH,
         "--valid-after-block-number", str(vabn), path,
     ])
     out = (proc.stdout or "") + (proc.stderr or "")

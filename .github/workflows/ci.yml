@@ -19,6 +19,7 @@ jobs:
       - run: make venv
       - run: make spec-check
       - run: make test-redteam-checker
+      - run: python3 -m unittest discover -s tools -p test_d1_identity.py -v
 
   formal:
     runs-on: ubuntu-latest
@@ -86,9 +87,9 @@ jobs:
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
-      - run: cargo check -p rprint-wasm --target wasm32-unknown-unknown
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+      - run: cargo check --locked -p rprint-wasm --target wasm32-unknown-unknown
 
   web:
     runs-on: ubuntu-latest
@@ -135,28 +136,46 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    permissions:
+      contents: read
+      actions: read
+    env:
+      RCASH_COMMIT: 9ab393a2f2a6126855aed40026bec579814bb0c7
+      RHOLO_COMMIT: 54bcb4c041f63dd7fbd5042de56acbf610bf3f8d
+      RSURE_COMMIT: 0da5d0436e5f33eec3de20adb887ece4b1edcad3
+      RGEN_COMMIT: bcc840c25e334048bef390823a21aaf7e209d15b
+      RHOLO_RUN: '52948810041'
+      RHOLO_ARTIFACT: '18322534076'
+      RHOLO_ZIP_SHA256: e1331be6bdf55d445f8edcd244b11ba973da40b071751b05a334c65a648c19e4
+      RHOLO_BINARY_SHA256: 7c11b0bc8115936120c70489d4bfc0d4f319d0c776ed5e4616335a42016e848c
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: rhovision-org/r-cash
-          ref: 49b441dea4f5561992387ed670ab263fcd5dd164
+          ref: ${{ env.RCASH_COMMIT }}
           path: rholo
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          repository: rchain-community/rchain-rust
-          ref: e2d073dcd02f1e560ccb84749937138a1e184b0b
+          repository: rhovision-org/rholo
+          ref: ${{ env.RHOLO_COMMIT }}
           path: rnode-rust
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: rhovision-org/r-sure
-          ref: 0da5d0436e5f33eec3de20adb887ece4b1edcad3
+          ref: ${{ env.RSURE_COMMIT }}
           path: siblings/RSure
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: rhovision-org/r-gen
-          ref: bcc840c25e334048bef390823a21aaf7e209d15b
+          ref: ${{ env.RGEN_COMMIT }}
           path: siblings/RGen
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -171,79 +190,92 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: make venv
-      - name: Build the node image and the r-cash CLI
+      - name: Verify exact source and Rholo artifact provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          (cd rnode-rust && tools/devnet.sh build)
-          cargo build --manifest-path rholo/Cargo.toml -p rcash-cli
-      - name: Start the r-cash devnet
+          set -euo pipefail
+          mkdir -p qualification "$RUNNER_TEMP/d1-runtime"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C rholo rev-parse HEAD)" = "$RCASH_COMMIT"
+          test "$(git -C rnode-rust rev-parse HEAD)" = "$RHOLO_COMMIT"
+          test "$(git -C siblings/RSure rev-parse HEAD)" = "$RSURE_COMMIT"
+          test "$(git -C siblings/RGen rev-parse HEAD)" = "$RGEN_COMMIT"
+          gh api "repos/rhovision-org/rholo/actions/runs/$RHOLO_RUN" > qualification/run-metadata.json
+          jq -e --arg run "$RHOLO_RUN" --arg sha "$RHOLO_COMMIT" '
+            (.id|tostring)==$run and .head_sha==$sha and .head_branch=="dev"
+            and .status=="completed" and .conclusion=="success"
+          ' qualification/run-metadata.json
+          gh api "repos/rhovision-org/rholo/actions/artifacts/$RHOLO_ARTIFACT" > qualification/artifact-metadata.json
+          jq -e --arg run "$RHOLO_RUN" --arg sha "$RHOLO_COMMIT" --arg id "$RHOLO_ARTIFACT" --arg digest "sha256:$RHOLO_ZIP_SHA256" '
+            (.id|tostring)==$id and (.workflow_run.id|tostring)==$run
+            and .workflow_run.head_sha==$sha and .workflow_run.head_branch=="dev"
+            and .digest==$digest and .expired==false
+            and .name=="rnode-x86_64-unknown-linux-musl"
+          ' qualification/artifact-metadata.json
+          gh api "repos/rhovision-org/rholo/actions/artifacts/$RHOLO_ARTIFACT/zip" > "$RUNNER_TEMP/d1-runtime/rnode.zip"
+          printf '%s  %s\n' "$RHOLO_ZIP_SHA256" "$RUNNER_TEMP/d1-runtime/rnode.zip" | sha256sum -c
+          python - <<'PYTHON'
+          import os
+          from pathlib import Path
+          from zipfile import ZipFile
+          root = Path(os.environ["RUNNER_TEMP"]) / "d1-runtime"
+          with ZipFile(root / "rnode.zip") as archive:
+              if sorted(archive.namelist()) != ["rnode", "rnode.sha256"]:
+                  raise ValueError("unexpected runtime archive members")
+              archive.extractall(root)
+          PYTHON
+          test "$(awk 'NR==1{print $1}' "$RUNNER_TEMP/d1-runtime/rnode.sha256")" = "$RHOLO_BINARY_SHA256"
+          printf '%s  %s\n' "$RHOLO_BINARY_SHA256" "$RUNNER_TEMP/d1-runtime/rnode" | sha256sum -c
+          chmod 755 "$RUNNER_TEMP/d1-runtime/rnode"
+          jq -n --arg print "$GITHUB_SHA" --arg cash "$RCASH_COMMIT" --arg node "$RHOLO_COMMIT" \
+            --arg sure "$RSURE_COMMIT" --arg gen "$RGEN_COMMIT" --arg zip "$RHOLO_ZIP_SHA256" --arg bin "$RHOLO_BINARY_SHA256" \
+            '{rprint:$print,rcash:$cash,rholo:$node,rsure:$sure,rgen:$gen,zip_sha256:$zip,binary_sha256:$bin}' > qualification/provenance.json
+      - name: Prepare exact runtime-only image and all test dependencies
         env:
           RCASH_DIR: ${{ github.workspace }}/rholo
           RHOLO_DIR: ${{ github.workspace }}/rnode-rust
+          SIBLINGS_DIR: ${{ github.workspace }}/siblings
         run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/d1-runtime/Dockerfile" <<'DOCKER'
+          FROM debian:trixie-slim@sha256:a29215f6a35e51e22adffa17f89e9d2ef06214e64a2bad10d765c46aea49f11f
+          RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
+          COPY rnode /usr/local/bin/rnode
+          LABEL org.opencontainers.image.revision=54bcb4c041f63dd7fbd5042de56acbf610bf3f8d
+          RUN useradd --create-home rnode && mkdir -p /var/lib/rnode && chown -R rnode:rnode /var/lib/rnode
+          HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=5 CMD curl -fsS http://localhost:40403/api/status || exit 1
+          USER rnode
+          WORKDIR /var/lib/rnode
+          ENTRYPOINT ["rnode"]
+          DOCKER
+          docker build -t rnode:d1-qualification "$RUNNER_TEMP/d1-runtime"
+          docker save -o "$RUNNER_TEMP/rnode-image.tar" rnode:d1-qualification
+          make venv
           make -C rholo venv
-          make devnet-up
-          make rcash-keys
-          make rcash-bootstrap
-          make keys
-      - name: Install the pinned sibling roots
-        env:
-          RCASH_DIR: ${{ github.workspace }}/rholo
-          RHOLO_DIR: ${{ github.workspace }}/rnode-rust
-          SIBLINGS_DIR: ${{ github.workspace }}/siblings
-        run: |
           make siblings-venv
-          make siblings-install NODE=http://127.0.0.1:40403
-      - name: Install r-print with the sibling roots and run the suites
-        env:
-          RCASH_DIR: ${{ github.workspace }}/rholo
-          RHOLO_DIR: ${{ github.workspace }}/rnode-rust
-          SIBLINGS_DIR: ${{ github.workspace }}/siblings
-        run: |
-          make install-with-siblings NODE=http://127.0.0.1:40403
-          make unit-all
-          make sibling-suites-strict
-          make redteam
-          make check-redteam-results
-      - name: Live client smoke
-        env:
-          RCASH_DIR: ${{ github.workspace }}/rholo
-          RHOLO_DIR: ${{ github.workspace }}/rnode-rust
-          SIBLINGS_DIR: ${{ github.workspace }}/siblings
-          RPRINT_SIBLINGS: "1"
-        run: |
+          cargo build --locked --manifest-path rholo/Cargo.toml -p rcash-cli
+          cargo test --locked -p rprint-cli --test devnet_live --no-run
           npm ci --prefix web --no-audit --no-fund
-          make client-live RPRINT_SIBLINGS=1
-          make cli-live RPRINT_SIBLINGS=1
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
-      - name: Install Playwright Chromium
-        working-directory: web
-        run: npx playwright install --with-deps chromium
-      - name: Browser live e2e
-        env:
-          RCASH_DIR: ${{ github.workspace }}/rholo
-          RHOLO_DIR: ${{ github.workspace }}/rnode-rust
-        run: make web-e2e-live NODE=http://127.0.0.1:40403
-      - name: Upload browser e2e results
+          make client-wasm-node client-wasm-pack
+          (cd web && npx playwright install --with-deps chromium)
+      - name: Execute full current D1 campaign in isolated network namespace
+        run: |
+          set -euo pipefail
+          sudo unshare --net --mount --propagation private -- \
+            bash tools/run_current_d1_qualification.sh daemon "$GITHUB_WORKSPACE" "$RUNNER_TEMP" \
+              "$(id -u)" "$(id -g)" "$HOME" "$PATH"
+          jq -e '.completed==true' qualification/result.json
+      - name: Upload current qualification evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-e2e
+          name: current-d1-qualification
           path: |
+            qualification/
             web/playwright-report/
             web/test-results/
             deployments/browser-e2e-results.json
-          if-no-files-found: ignore
-      - name: Upload suite and live-client results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: suite-results
-          path: |
             deployments/suite-results.json
             deployments/live-client-results.json
             deployments/sibling-fixture.json
@@ -251,3 +283,4 @@ jobs:
             deployments/cli-live-results.json
             deployments/redteam-results.json
             deployments/redteam-suite-results.json
+          if-no-files-found: warn

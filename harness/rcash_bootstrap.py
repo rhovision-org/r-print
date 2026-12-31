@@ -1,16 +1,8 @@
 #!/usr/bin/env python3
-"""Bring the local r-cash rail up far enough for r-share.
+"""Require the complete current r-cash installer and its actual manifest on a fresh devnet.
 
-The pinned r-cash installer currently stops at its `51_pool` step (the node's parser depth).
-r-share needs only the r-cash Root, clock, asset resolver and account factory, so this
-script:
-
-1. builds the r-cash CLI if needed and runs its installer, tolerating a late failure;
-2. runs the r-cash `09_identity` step if `component:account-factory` is absent;
-3. repairs `deployments/devnet-v4.json` from the install state, because the r-cash
-   installer writes its manifest only at the end.
-
-It exits 0 only when the Root and `component:account-factory` resolve.
+The historical #8 campaign tolerated the old 51_pool parser failure; current D1
+qualification must not repair a partial manifest into apparent success.
 """
 
 from __future__ import annotations
@@ -57,7 +49,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"rcash-bootstrap: installer wrote no state at {state_path}", file=sys.stderr)
         return 1
     if install.returncode != 0:
-        print("rcash-bootstrap: r-cash installer stopped early; checking the rail")
+        print("rcash-bootstrap: current r-cash installer failed", file=sys.stderr)
+        return 1
 
     sys.path.insert(0, str(rcash / "harness"))
     try:
@@ -89,27 +82,18 @@ def main(argv: list[str] | None = None) -> int:
     tip = inst.chain.last_finalized_block().get("blockHash")
     present = inst.resolved(tip, STEP_KEYS["identity"])
     if "missing" in present:
-        print("rcash-bootstrap: installing the account factory")
-        resolver = inst.state["steps"]["14_asset_resolver"]["uris"]
-        try:
-            inst.step("09_identity", "testnet:identity",
-                      {"__ROOT_URI__": inst.root_uri,
-                       "__ASSET_RESOLVER_URI__": resolver[0]},
-                      STEP_KEYS["identity"], tip)
-        except SystemExit as error:
-            print(f"rcash-bootstrap: identity step failed: {error}", file=sys.stderr)
-            return 1
-        inst.save()
-
-    # Repair the manifest from the state; the installer writes it only at the very end.
+        print("rcash-bootstrap: account factory missing after complete install", file=sys.stderr)
+        return 1
     manifest_path = rcash / "deployments" / "devnet-v4.json"
-    manifest = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {}
-    manifest["root_uri"] = inst.state["root_uri"]
+    if not manifest_path.is_file():
+        print("rcash-bootstrap: complete manifest missing", file=sys.stderr)
+        return 1
+    manifest = json.loads(manifest_path.read_text())
     identity = inst.state.get("steps", {}).get("09_identity", {}).get("uris", [])
-    if identity:
-        manifest["account_factory_uri"] = identity[0]
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+    if (not identity or manifest.get("root_uri") != inst.root_uri
+            or manifest.get("account_factory_uri") != identity[0]):
+        print("rcash-bootstrap: manifest does not match installer state", file=sys.stderr)
+        return 1
 
     present = inst.resolved(tip, ["rcash:root", *STEP_KEYS["identity"]])
     if "missing" in present:

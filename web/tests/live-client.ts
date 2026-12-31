@@ -26,6 +26,7 @@ const require = createRequire(import.meta.url);
 const wasm = require(resolve(here, "wasm-node/rprint_wasm.js")) as WasmModule;
 
 const nodeUrl = process.env.RPRINT_NODE ?? "http://localhost:50403";
+assert.ok(["localhost", "127.0.0.1"].includes(new URL(nodeUrl).hostname), "live smoke is disposable-loopback only");
 const password = process.env.RPRINT_LIVE_PASSWORD ?? "live-smoke-password";
 
 function rootUri(): string {
@@ -78,6 +79,8 @@ async function main() {
     nodeUrl,
     rootUri: rootUri(),
     shardId: "/root",
+    networkId: process.env.RPRINT_NETWORK ?? "",
+    genesisHash: process.env.RPRINT_GENESIS_HASH ?? "",
     phloLimit: 4_000_000,
     phloPrice: 1,
     processedTimeoutMs: 120_000,
