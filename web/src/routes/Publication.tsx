@@ -12,8 +12,6 @@ export function Publication() {
   const { uri = "" } = useParams();
   const api = useApi();
   const info = useAsync(() => api.publicationInfo(uri), `${uri}:info`);
-  const charter = useAsync(() => api.publicationCharter(uri), `${uri}:charter`);
-  const members = useAsync(() => api.publicationMembers(uri), `${uri}:members`);
   const arbitration = useAsync(
     () => api.publicationArbitration(uri),
     `${uri}:arbitration`,
@@ -21,8 +19,6 @@ export function Publication() {
 
   function reloadAll() {
     info.reload();
-    charter.reload();
-    members.reload();
     arbitration.reload();
   }
 
@@ -56,35 +52,32 @@ export function Publication() {
             <section className="grid">
               <div className="panel">
                 <h2>Charter</h2>
-                <AsyncBlock state={charter}>
-                  {(value) => (
-                    <dl>
-                      <dt>Masthead</dt>
-                      <dd>
-                        <Hash value={value.mastheadHash} />
-                      </dd>
-                      <dt>Treasury</dt>
-                      <dd>
-                        <Hash value={value.treasuryAccountId} />
-                      </dd>
-                      <dt>Admins</dt>
-                      <dd>
-                        {value.admins.length} key(s), threshold {value.threshold}
-                        {value.admins.length === 1 ? " (solo)" : ""}
-                      </dd>
-                      <dt>Revenue split</dt>
-                      <dd>
-                        {value.revenueSplit.length === 0
-                          ? "—"
-                          : value.revenueSplit.map((split) => (
-                              <div key={split.memberId}>
-                                <Hash value={split.memberId} /> {bpsToPercent(split.bps)}
-                              </div>
-                            ))}
-                      </dd>
-                    </dl>
-                  )}
-                </AsyncBlock>
+                {/* The fresh publication snapshot already contains the charter and roster. */}
+                <dl>
+                  <dt>Masthead</dt>
+                  <dd>
+                    <Hash value={publication.charter.mastheadHash} />
+                  </dd>
+                  <dt>Treasury</dt>
+                  <dd>
+                    <Hash value={publication.charter.treasuryAccountId} />
+                  </dd>
+                  <dt>Admins</dt>
+                  <dd>
+                    {publication.charter.admins.length} key(s), threshold {publication.charter.threshold}
+                    {publication.charter.admins.length === 1 ? " (solo)" : ""}
+                  </dd>
+                  <dt>Revenue split</dt>
+                  <dd>
+                    {publication.charter.revenueSplit.length === 0
+                      ? "—"
+                      : publication.charter.revenueSplit.map((split) => (
+                          <div key={split.memberId}>
+                            <Hash value={split.memberId} /> {bpsToPercent(split.bps)}
+                          </div>
+                        ))}
+                  </dd>
+                </dl>
               </div>
 
               <div className="panel">
@@ -125,7 +118,7 @@ export function Publication() {
 
             <section className="panel">
               <h2>Roster</h2>
-              <AsyncBlock state={members}>{(value) => <MemberTable members={value} />}</AsyncBlock>
+              <MemberTable members={publication.members} />
             </section>
 
             <section className="grid">
@@ -145,8 +138,6 @@ export function Publication() {
               title="Surface on this screen"
               methods={[
                 "publicationInfo",
-                "publicationCharter",
-                "publicationMembers",
                 "publicationArbitration",
                 "pausePublication",
                 "publicationAdmin",
