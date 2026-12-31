@@ -6,7 +6,7 @@
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use rcash_chain::node::{DeployStatus, NodeClient};
@@ -427,6 +427,43 @@ async fn attaches_cover_and_knowledge_live() {
     .expect("write results");
 }
 
+// Match harness/rcash_paths.py: an explicit checkout overrides the local
+// config's sibling path. Make exports RCASH_DIR as an absolute directory, so
+// the CLI test must not resolve the manifest relative to its crate or fallback.
+fn rcash_manifest_path(root: &Path, configured: &str, rcash_dir: Option<&Path>) -> PathBuf {
+    match rcash_dir.filter(|dir| !dir.as_os_str().is_empty()) {
+        Some(dir) => root.join(dir).join("deployments/devnet-v4.json"),
+        None => root.join(configured),
+    }
+}
+
+#[test]
+fn rcash_manifest_resolves_ci_checkout_override() {
+    let root = Path::new("/workspace/r-print");
+    let configured = "../Rholphin/deployments/devnet-v4.json";
+    let ci_checkout = Path::new("/workspace/r-print/rholo");
+    assert_eq!(
+        rcash_manifest_path(root, configured, Some(ci_checkout)),
+        ci_checkout.join("deployments/devnet-v4.json")
+    );
+    assert_eq!(
+        rcash_manifest_path(root, configured, Some(Path::new("rholo"))),
+        root.join("rholo/deployments/devnet-v4.json")
+    );
+}
+
+#[test]
+fn rcash_manifest_preserves_configured_fallback() {
+    let root = Path::new("/workspace/r-print");
+    let configured = "../Rholphin/deployments/devnet-v4.json";
+    let expected = root.join(configured);
+    assert_eq!(rcash_manifest_path(root, configured, None), expected);
+    assert_eq!(
+        rcash_manifest_path(root, configured, Some(Path::new(""))),
+        expected
+    );
+}
+
 /// Fund the caller's r-cash account from their native REV vault.
 ///
 /// The pinned `rcash-sdk` deposit helper omits the account arm's `dId`, so this
@@ -436,15 +473,17 @@ async fn fund_native_account(client: &NodeClient, wallet: &Wallet, amount: i64) 
         &fs::read_to_string(repo_root().join("configs/devnet.json")).expect("devnet config"),
     )
     .expect("config JSON");
+    let rcash_dir = std::env::var_os("RCASH_DIR").map(PathBuf::from);
+    let manifest_path = rcash_manifest_path(
+        &repo_root(),
+        config["rcash_manifest"]
+            .as_str()
+            .expect("configs/devnet.json rcash_manifest"),
+        rcash_dir.as_deref(),
+    );
     let manifest: Value = serde_json::from_str(
-        &fs::read_to_string(
-            repo_root().join(
-                config["rcash_manifest"]
-                    .as_str()
-                    .expect("configs/devnet.json rcash_manifest"),
-            ),
-        )
-        .expect("rcash manifest"),
+        &fs::read_to_string(&manifest_path)
+            .unwrap_or_else(|error| panic!("rcash manifest {}: {error}", manifest_path.display())),
     )
     .expect("rcash manifest JSON");
     let factory = manifest["account_factory_uri"]
