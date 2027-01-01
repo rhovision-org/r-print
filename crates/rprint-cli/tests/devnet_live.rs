@@ -6,11 +6,12 @@
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use rcash_chain::node::{DeployStatus, NodeClient};
 use rcash_chain::poll::PollPolicy;
+use rcash_chain::{ChainIdentity, DiscoveryMode, GenesisHash};
 use rprint_sdk::{
     article_attach_knowledge_term, article_submit_term, create_article_term,
     create_publication_term, escrow_arbitrate_term, escrow_cancel_term, escrow_dispute_term,
@@ -51,22 +52,37 @@ async fn wait_blocks(client: &NodeClient, start: i64, count: i64) {
 }
 
 async fn submit_and_decode(client: &NodeClient, wallet: &Wallet, term: &str) -> serde_json::Value {
-    let tip = client.latest_block_number().await.expect("height");
+    let network = std::env::var("RPRINT_NETWORK").expect("reviewed fixture network");
+    let genesis = GenesisHash::parse_hex(
+        &std::env::var("RPRINT_GENESIS_HASH").expect("reviewed fixture genesis"),
+    )
+    .expect("genesis");
+    let expected = ChainIdentity::new(Some(network.clone()), "/root", genesis).expect("identity");
+    client.set_discovery(DiscoveryMode::Disabled);
+    client.set_expected_network(network.clone());
+    client.set_expected_shard("/root");
+    let plan = client
+        .plan_write_checked(1, Some(&expected))
+        .await
+        .expect("checked plan");
     let signed = wallet
         .sign_deploy(
             term,
             &DeploySignOptions {
-                valid_after: tip,
+                valid_after: plan.anchor,
                 phlo_limit: 4_000_000,
-                phlo_price: 1,
+                phlo_price: plan.phlo_price,
                 shard: "/root".to_string(),
+                genesis_hash: genesis.to_hex(),
+                network: network.clone(),
                 timestamp_millis: None,
             },
         )
         .expect("sign");
     let body = serde_json::to_string(&signed.body).expect("body");
+    client.bind_write(&signed.deploy_id, &plan.base);
     match client
-        .deploy_body(&body, &signed.deploy_id, term.len())
+        .deploy_body_on(&plan.base, &body, &signed.deploy_id, term.len())
         .await
     {
         Ok(()) | Err(rcash_chain::ChainError::Duplicate { .. }) => {}
@@ -77,15 +93,14 @@ async fn submit_and_decode(client: &NodeClient, wallet: &Wallet, term: &str) -> 
         .wait_processed(&signed.deploy_id, policy)
         .await
         .expect("processed");
+    let inclusion = client
+        .verify_inclusion(&signed.deploy_id, &status, Some(&expected), policy)
+        .await
+        .expect("verified inclusion");
+    assert!(!inclusion.errored, "deploy errored in inclusion block");
+    assert_eq!(inclusion.shard_id, "/root");
     match status {
-        DeployStatus::ProcessedWithSuccess {
-            deploy_result,
-            block,
-        } => {
-            client
-                .wait_finalized(&block.block_hash, policy)
-                .await
-                .expect("finalized");
+        DeployStatus::ProcessedWithSuccess { deploy_result, .. } => {
             let first = deploy_result.first().expect("deploy result");
             let raw = serde_json::to_string(first).expect("result JSON");
             serde_json::to_value(decode_reply_json(&raw).expect("decode")).expect("value")
@@ -101,6 +116,12 @@ async fn submit_and_decode(client: &NodeClient, wallet: &Wallet, term: &str) -> 
 #[ignore = "requires a healthy devnet and deployments/devnet.json"]
 async fn creates_and_reads_a_publication_live() {
     let node = std::env::var("RPRINT_NODE").unwrap_or_else(|_| "http://localhost:40403".into());
+    assert!(
+        node.strip_prefix("http://localhost:")
+            .or_else(|| node.strip_prefix("http://127.0.0.1:"))
+            .is_some_and(|port| port.parse::<u16>().is_ok()),
+        "live tests require a loopback URL with explicit local port"
+    );
     let client = NodeClient::new(&node).expect("node client");
     let (wallet, info) = {
         let (wallet, _document, info) = Wallet::create("cli-live-smoke").expect("wallet");
@@ -224,6 +245,12 @@ async fn attaches_cover_and_knowledge_live() {
         return;
     }
     let node = std::env::var("RPRINT_NODE").unwrap_or_else(|_| "http://localhost:40403".into());
+    assert!(
+        node.strip_prefix("http://localhost:")
+            .or_else(|| node.strip_prefix("http://127.0.0.1:"))
+            .is_some_and(|port| port.parse::<u16>().is_ok()),
+        "live tests require a loopback URL with explicit local port"
+    );
     let client = NodeClient::new(&node).expect("node client");
     let fixture_path = std::env::var("RPRINT_SIBLING_FIXTURE")
         .map(PathBuf::from)
@@ -427,6 +454,43 @@ async fn attaches_cover_and_knowledge_live() {
     .expect("write results");
 }
 
+// Match harness/rcash_paths.py: an explicit checkout overrides the local
+// config's sibling path. Make exports RCASH_DIR as an absolute directory, so
+// the CLI test must not resolve the manifest relative to its crate or fallback.
+fn rcash_manifest_path(root: &Path, configured: &str, rcash_dir: Option<&Path>) -> PathBuf {
+    match rcash_dir.filter(|dir| !dir.as_os_str().is_empty()) {
+        Some(dir) => root.join(dir).join("deployments/devnet-v4.json"),
+        None => root.join(configured),
+    }
+}
+
+#[test]
+fn rcash_manifest_resolves_ci_checkout_override() {
+    let root = Path::new("/workspace/r-print");
+    let configured = "../Rholphin/deployments/devnet-v4.json";
+    let ci_checkout = Path::new("/workspace/r-print/rholo");
+    assert_eq!(
+        rcash_manifest_path(root, configured, Some(ci_checkout)),
+        ci_checkout.join("deployments/devnet-v4.json")
+    );
+    assert_eq!(
+        rcash_manifest_path(root, configured, Some(Path::new("rholo"))),
+        root.join("rholo/deployments/devnet-v4.json")
+    );
+}
+
+#[test]
+fn rcash_manifest_preserves_configured_fallback() {
+    let root = Path::new("/workspace/r-print");
+    let configured = "../Rholphin/deployments/devnet-v4.json";
+    let expected = root.join(configured);
+    assert_eq!(rcash_manifest_path(root, configured, None), expected);
+    assert_eq!(
+        rcash_manifest_path(root, configured, Some(Path::new(""))),
+        expected
+    );
+}
+
 /// Fund the caller's r-cash account from their native REV vault.
 ///
 /// The pinned `rcash-sdk` deposit helper omits the account arm's `dId`, so this
@@ -436,15 +500,17 @@ async fn fund_native_account(client: &NodeClient, wallet: &Wallet, amount: i64) 
         &fs::read_to_string(repo_root().join("configs/devnet.json")).expect("devnet config"),
     )
     .expect("config JSON");
+    let rcash_dir = std::env::var_os("RCASH_DIR").map(PathBuf::from);
+    let manifest_path = rcash_manifest_path(
+        &repo_root(),
+        config["rcash_manifest"]
+            .as_str()
+            .expect("configs/devnet.json rcash_manifest"),
+        rcash_dir.as_deref(),
+    );
     let manifest: Value = serde_json::from_str(
-        &fs::read_to_string(
-            repo_root().join(
-                config["rcash_manifest"]
-                    .as_str()
-                    .expect("configs/devnet.json rcash_manifest"),
-            ),
-        )
-        .expect("rcash manifest"),
+        &fs::read_to_string(&manifest_path)
+            .unwrap_or_else(|error| panic!("rcash manifest {}: {error}", manifest_path.display())),
     )
     .expect("rcash manifest JSON");
     let factory = manifest["account_factory_uri"]
@@ -541,6 +607,12 @@ async fn create_escrow(
 #[ignore = "requires a funded devnet and deployments/devnet.json"]
 async fn funds_settles_and_resolves_an_escrow_live() {
     let node = std::env::var("RPRINT_NODE").unwrap_or_else(|_| "http://localhost:40403".into());
+    assert!(
+        node.strip_prefix("http://localhost:")
+            .or_else(|| node.strip_prefix("http://127.0.0.1:"))
+            .is_some_and(|port| port.parse::<u16>().is_ok()),
+        "live tests require a loopback URL with explicit local port"
+    );
     let client = NodeClient::new(&node).expect("node client");
     let (publisher, publisher_info) = wallet_from_key("reporter1");
     let (editor, editor_info) = wallet_from_key("reporter2");

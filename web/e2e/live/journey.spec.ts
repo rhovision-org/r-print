@@ -77,6 +77,8 @@ test("browser live journey: publication, article, edition, multisig and refusal"
 
   await test.step("settings and live boot", async () => {
     await page.getByLabel("Node URL", { exact: true }).fill(nodeUrl);
+    await page.getByLabel("Reviewed network id", { exact: true }).fill(process.env.RPRINT_NETWORK ?? "");
+    await page.getByLabel("Reviewed genesis hash", { exact: true }).fill(process.env.RPRINT_GENESIS_HASH ?? "");
     await page.getByTestId("manifest-input").fill(manifestJson());
     await page.getByRole("button", { name: "Use root_uri" }).click();
     await expect(page.getByLabel("Root URI", { exact: true })).toHaveValue(root);

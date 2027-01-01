@@ -23,7 +23,7 @@ export RPRINT_SIBLINGS_DIR := $(abspath $(SIBLINGS_DIR))
         check-guard-bridge check-race-matrix check-rigor check-conformance \
         check-core-vectors gen-core-vectors check-client-ops check-capabilities \
         check-schemas check-arm-inventory \
-        check-audit check-closeout check-hazop check-redteam-results redteam \
+        check-audit check-closeout check-hazop check-redteam-results redteam check-harness-deps test-redteam-checker \
         check spec-check parse-check \
         lean-build lean-check lean-vectors lean-vectors-write check-flows-strict formal-check \
         docs docs-serve docs-check devnet devnet-up devnet-wait down status rcash-install \
@@ -38,6 +38,12 @@ venv:
 	python3 -m venv .venv
 	$(PY) -m pip -q install --upgrade pip
 	$(PY) -m pip -q install -r harness/requirements.txt
+	$(MAKE) check-harness-deps PY="$(PY)"
+
+# Fail before expensive devnet work if the selected harness interpreter is incomplete.
+check-harness-deps:
+	$(PY) -c "import sys, yaml, coincurve; print('harness-python:', sys.executable)"
+	$(PY) -m pip check
 
 build:
 	$(PY) tools/build_contracts.py
@@ -126,6 +132,9 @@ check-hazop:
 check-redteam-results:
 	$(PY) tools/check_redteam_results.py
 
+test-redteam-checker:
+	$(PY) tools/test_redteam_checker.py
+
 redteam:
 	$(PY) harness/run_suites.py --suites redteam \
 		--results deployments/redteam-suite-results.json --require-run
@@ -210,6 +219,7 @@ setup: devnet-up rcash-keys rcash-bootstrap keys install
 siblings-venv:
 	$(PY) -m pip -q install -r $(RSURE_DIR)/harness/requirements.txt \
 		-r $(RGEN_DIR)/harness/requirements.txt
+	$(MAKE) check-harness-deps PY="$(PY)"
 
 siblings-install:
 	cd $(RSURE_DIR) && \

@@ -16,7 +16,8 @@ import {
   DecodeError,
   DeployFailed,
   ProcessedTimeout,
-  waitFinalized,
+  verifyIdentity,
+  verifyInclusion,
   waitProcessed,
   type NodeTransport,
   type NodeStatus,
@@ -693,12 +694,18 @@ export class LiveApi implements RprintApi {
     const logId = this.log.begin({ method, target, opId });
     try {
       const term = this.bridge.buildTerm(request);
-      const tip = await this.transport.height();
+      const identity = { networkId: this.config.networkId, shardId: this.config.shardId, genesisHash: this.config.genesisHash };
+      const node = await verifyIdentity(this.transport, identity);
+      if (!Number.isSafeInteger(node.latestBlockNumber) || node.acceptsDeploys === false) {
+        throw new ConfigError("reviewed node does not expose a writable height");
+      }
       const options: SignOptions = {
-        validAfter: tip,
+        validAfter: node.latestBlockNumber,
         phloLimit: this.config.phloLimit,
         phloPrice: this.config.phloPrice,
         shard: this.config.shardId,
+        network: identity.networkId,
+        genesisHash: identity.genesisHash,
       };
       const signed = this.bridge.signDeploy(term, options);
       this.log.update(logId, { deployId: signed.deployId });
@@ -729,10 +736,11 @@ export class LiveApi implements RprintApi {
         blockHash: success.block.blockHash,
         blockNumber: success.block.blockNumber,
       });
-      await waitFinalized(
+      await verifyInclusion(
         this.transport,
+        identity,
         signed.deployId,
-        success.block.blockHash,
+        success.block,
         this.config.finalityTimeoutMs,
       );
       const decoded: DecodedReply = success.deployResult.length

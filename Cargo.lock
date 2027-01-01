@@ -1314,7 +1314,7 @@ checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 [[package]]
 name = "rcash-chain"
 version = "0.1.0"
-source = "git+https://github.com/rhovision-org/r-cash?rev=49b441dea4f5561992387ed670ab263fcd5dd164#49b441dea4f5561992387ed670ab263fcd5dd164"
+source = "git+https://github.com/rhovision-org/r-cash?rev=9bcc2121d438bb205e3d44a0fc3e45a2bac22cf1#9bcc2121d438bb205e3d44a0fc3e45a2bac22cf1"
 dependencies = [
  "async-trait",
  "bs58",
@@ -1338,7 +1338,7 @@ dependencies = [
 [[package]]
 name = "rcash-core"
 version = "0.1.0"
-source = "git+https://github.com/rhovision-org/r-cash?rev=49b441dea4f5561992387ed670ab263fcd5dd164#49b441dea4f5561992387ed670ab263fcd5dd164"
+source = "git+https://github.com/rhovision-org/r-cash?rev=9bcc2121d438bb205e3d44a0fc3e45a2bac22cf1#9bcc2121d438bb205e3d44a0fc3e45a2bac22cf1"
 dependencies = [
  "serde",
  "serde_json",

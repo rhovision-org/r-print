@@ -24,6 +24,22 @@ export interface BlockRef {
   blockNumber: number;
 }
 
+export interface ChainIdentity {
+  networkId: string;
+  shardId: string;
+  genesisHash: string;
+}
+
+export interface ShardsResponse {
+  primaryShard: string;
+  shards: { shardId: string; genesisHash: string | null }[];
+}
+
+export interface BlockDetail {
+  blockInfo: BlockRef & { shardId: string; rejectedDeploys?: string[] };
+  deploys: { sig: string; errored: boolean; systemDeployError?: string }[];
+}
+
 export interface ExploreResult {
   expr: unknown[];
   block: BlockRef;
@@ -94,6 +110,8 @@ export class ConfigError extends Error {
 
 export interface NodeTransport {
   status(): Promise<NodeStatus>;
+  shards(): Promise<ShardsResponse>;
+  blockDetail(hash: string): Promise<BlockDetail>;
   height(): Promise<number>;
   explore(term: string): Promise<ExploreResult>;
   submit(body: unknown): Promise<void>;
@@ -125,6 +143,14 @@ export class HttpTransport implements NodeTransport {
 
   async status(): Promise<NodeStatus> {
     return this.getJson<NodeStatus>("/api/v1/status");
+  }
+
+  async shards(): Promise<ShardsResponse> {
+    return this.getJson<ShardsResponse>("/api/v1/shards");
+  }
+
+  async blockDetail(hash: string): Promise<BlockDetail> {
+    return this.getJson<BlockDetail>(`/api/v1/block/${encodeURIComponent(hash)}`);
   }
 
   async height(): Promise<number> {
@@ -269,6 +295,56 @@ export async function waitProcessed(
     attempt += 1;
   }
   throw new ProcessedTimeout(deployId, last);
+}
+
+/** Refuse missing, mismatched or ambiguous identity before signing and after finality. */
+export async function verifyIdentity(
+  transport: NodeTransport,
+  expected: ChainIdentity,
+): Promise<NodeStatus> {
+  if (!expected.networkId.trim() || !expected.shardId.trim() ||
+      !/^(?:0x)?[0-9a-f]{64}$/i.test(expected.genesisHash)) {
+    throw new ConfigError("reviewed network, shard and 32-byte genesis are required");
+  }
+  const status = await transport.status();
+  if (status.networkId !== expected.networkId || status.shardId !== expected.shardId) {
+    throw new ConfigError("node network/shard differs from the reviewed identity");
+  }
+  const metadata = await transport.shards();
+  const matches = metadata.shards.filter((row) => row.shardId === expected.shardId);
+  const normalized = (value: string) => value.replace(/^0x/i, "").toLowerCase();
+  if (matches.length !== 1 || !matches[0]?.genesisHash ||
+      normalized(matches[0].genesisHash) !== normalized(expected.genesisHash)) {
+    throw new ConfigError("node genesis differs from the reviewed identity");
+  }
+  return status;
+}
+
+/** Processed status is provisional; check exact block membership and terminal identity. */
+export async function verifyInclusion(
+  transport: NodeTransport,
+  expected: ChainIdentity,
+  deployId: string,
+  block: BlockRef,
+  timeoutMs: number,
+): Promise<void> {
+  const detail = await transport.blockDetail(block.blockHash);
+  const info = detail.blockInfo;
+  if (info.blockHash.toLowerCase() !== block.blockHash.toLowerCase() ||
+      info.blockNumber !== block.blockNumber || info.shardId !== expected.shardId) {
+    throw new DecodeError("processed deploy names a different inclusion block");
+  }
+  const id = deployId.toLowerCase();
+  if ((info.rejectedDeploys ?? []).some((sig) => sig.toLowerCase() === id)) {
+    throw new DeployFailed("merge rejected deploy", block);
+  }
+  const included = detail.deploys.filter((deploy) => deploy.sig.toLowerCase() === id);
+  if (included.length !== 1) throw new DecodeError("exact deploy absent from inclusion block");
+  if (included[0]?.errored !== false || included[0]?.systemDeployError) {
+    throw new DeployFailed("inclusion block reports an errored deploy", block);
+  }
+  await waitFinalized(transport, deployId, block.blockHash, timeoutMs);
+  await verifyIdentity(transport, expected);
 }
 
 /** Poll finality until the block is final or the timeout expires. */

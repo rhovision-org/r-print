@@ -3,7 +3,7 @@ import { AsyncBlock } from "../components/AsyncBlock";
 import { SurfaceChecklist } from "../components/SurfaceChecklist";
 import { NumberField, SelectField, TextField } from "../components/forms/fields";
 import { useApi } from "../lib/api-context";
-import { HttpTransport } from "../lib/node-client";
+import { HttpTransport, verifyIdentity } from "../lib/node-client";
 import { useSession } from "../lib/session";
 import { useSettings } from "../lib/settings";
 import type { CatalogueEntry } from "../lib/types";
@@ -26,6 +26,8 @@ export function Network() {
   const [nodeUrl, setNodeUrl] = useState(settings.nodeUrl);
   const [rootUri, setRootUri] = useState(settings.rootUri);
   const [shardId, setShardId] = useState(settings.shardId);
+  const [networkId, setNetworkId] = useState(settings.networkId);
+  const [genesisHash, setGenesisHash] = useState(settings.genesisHash);
   const [phloLimit, setPhloLimit] = useState(settings.phloLimit);
   const [phloPrice, setPhloPrice] = useState(settings.phloPrice);
   const [manifest, setManifest] = useState("");
@@ -42,7 +44,7 @@ export function Network() {
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    update({ nodeUrl, rootUri, shardId, phloLimit, phloPrice });
+    update({ nodeUrl, rootUri, shardId, networkId, genesisHash, phloLimit, phloPrice });
   }
 
   function loadManifest() {
@@ -82,6 +84,11 @@ export function Network() {
     }
     try {
       const transport = new HttpTransport(settings.nodeUrl);
+      const identity = { networkId: settings.networkId, shardId: settings.shardId, genesisHash: settings.genesisHash };
+      const status = await verifyIdentity(transport, identity);
+      if (status.devMode !== true || !["localhost", "127.0.0.1"].includes(new URL(settings.nodeUrl).hostname)) {
+        throw new Error("faucet is available only on the reviewed local devnet");
+      }
       const response = await transport.faucet(session.address);
       setFaucet(JSON.stringify(response));
     } catch (failure) {
@@ -127,6 +134,8 @@ export function Network() {
           <TextField label="Node URL" name="nodeUrl" value={nodeUrl} onChange={setNodeUrl} />
           <TextField label="Root URI" name="rootUri" value={rootUri} onChange={setRootUri} />
           <TextField label="Shard id" name="shardId" value={shardId} onChange={setShardId} />
+          <TextField label="Reviewed network id" name="networkId" value={networkId} onChange={setNetworkId} />
+          <TextField label="Reviewed genesis hash" name="genesisHash" value={genesisHash} onChange={setGenesisHash} />
           <NumberField label="Phlo limit" name="phloLimit" value={phloLimit} onChange={setPhloLimit} min={0} />
           <NumberField label="Phlo price" name="phloPrice" value={phloPrice} onChange={setPhloPrice} min={0} />
           <button type="submit">Save settings</button>

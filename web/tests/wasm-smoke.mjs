@@ -57,6 +57,8 @@ const signed = JSON.parse(
       phloLimit: 1000000,
       phloPrice: 1,
       shard: "/root",
+      network: "synthetic",
+      genesisHash: "11".repeat(32),
       timestampMillis: 1700000000000,
     }),
   ),
@@ -64,6 +66,16 @@ const signed = JSON.parse(
 assert.ok(signed.deployId.length >= 140, "deploy id should be a DER signature hex");
 assert.equal(signed.body.data.term, "Nil");
 assert.equal(signed.body.data.validAfterBlockNumber, 12345);
+const opts = { validAfter: 12345, phloLimit: 1000000, phloPrice: 1,
+  shard: "/root", network: "synthetic", genesisHash: "11".repeat(32),
+  timestampMillis: 1700000000000 };
+assert.equal(JSON.parse(wallet.sign_deploy("Nil", JSON.stringify(opts))).deployId, signed.deployId);
+assert.notEqual(JSON.parse(wallet.sign_deploy("Nil", JSON.stringify({
+  ...opts, genesisHash: "22".repeat(32),
+}))).deployId, signed.deployId);
+assert.throws(() => wallet.sign_deploy("Nil", JSON.stringify({
+  ...opts, genesisHash: "",
+})));
 
 const payloadSignature = wallet.sign_text_payload("rprint:admin:v1|p|3|pause|");
 assert.match(payloadSignature, /^30/);

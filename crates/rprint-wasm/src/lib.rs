@@ -56,6 +56,8 @@ struct DeployOptionsJson {
     phlo_limit: i64,
     phlo_price: i64,
     shard: String,
+    genesis_hash: String,
+    network: String,
     #[serde(default)]
     timestamp_millis: Option<i64>,
 }
@@ -146,7 +148,7 @@ impl Wallet {
     }
 
     /// Sign a deploy. `options_json` is `{validAfter, phloLimit, phloPrice, shard,
-    /// timestampMillis}`; returns `{deployId, body}`.
+    /// network, genesisHash, timestampMillis}`; returns `{deployId, body}`.
     pub fn sign_deploy(&self, term: &str, options_json: &str) -> Result<String, JsValue> {
         let options: DeployOptionsJson = serde_json::from_str(options_json).map_err(js_err)?;
         let signed = self
@@ -158,6 +160,8 @@ impl Wallet {
                     phlo_limit: options.phlo_limit,
                     phlo_price: options.phlo_price,
                     shard: options.shard,
+                    genesis_hash: options.genesis_hash,
+                    network: options.network,
                     timestamp_millis: options.timestamp_millis,
                 },
             )

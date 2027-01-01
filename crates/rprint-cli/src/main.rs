@@ -12,7 +12,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use rcash_chain::node::{DeployStatus, NodeClient};
 use rcash_chain::poll::PollPolicy;
-use rcash_chain::ChainError;
+use rcash_chain::{ChainError, ChainIdentity, DiscoveryMode, GenesisHash};
 use rprint_sdk as sdk;
 use rprint_wallet::{decode_reply_json, DeploySignOptions, Wallet};
 use serde_json::Value;
@@ -92,6 +92,12 @@ enum Command {
         phlo_price: i64,
         #[arg(long, default_value = "/root")]
         shard: String,
+        /// Reviewed network identity (not inferred from the endpoint).
+        #[arg(long, env = "RPRINT_NETWORK")]
+        network: String,
+        /// Reviewed 32-byte destination genesis hash.
+        #[arg(long, env = "RPRINT_GENESIS_HASH")]
+        genesis_hash: String,
         /// Print the deploy id and return without waiting for processing/finality.
         #[arg(long)]
         no_wait: bool,
@@ -552,6 +558,8 @@ async fn run(cli: Cli) -> CliResult<ExitCode> {
             phlo_limit,
             phlo_price,
             shard,
+            network,
+            genesis_hash,
             no_wait,
         } => {
             submit(SubmitArgs {
@@ -563,6 +571,8 @@ async fn run(cli: Cli) -> CliResult<ExitCode> {
                 phlo_limit,
                 phlo_price,
                 shard,
+                network,
+                genesis_hash,
                 no_wait,
             })
             .await
@@ -626,6 +636,8 @@ struct SubmitArgs {
     phlo_limit: i64,
     phlo_price: i64,
     shard: String,
+    network: String,
+    genesis_hash: String,
     no_wait: bool,
 }
 
@@ -639,6 +651,8 @@ async fn submit(args: SubmitArgs) -> CliResult<ExitCode> {
         phlo_limit,
         phlo_price,
         shard,
+        network,
+        genesis_hash,
         no_wait,
     } = args;
     let document = fs::read_to_string(&keystore)
@@ -646,25 +660,47 @@ async fn submit(args: SubmitArgs) -> CliResult<ExitCode> {
     let passphrase = password(&password_env, &password_file)?;
     let (wallet, _) = Wallet::unlock(&document, &passphrase).map_err(|error| error.to_string())?;
     let client = NodeClient::new(&node_url).map_err(|error| error.to_string())?;
-    let tip = client
-        .latest_block_number()
+    if network.trim().is_empty() {
+        return Err("reviewed network is required".to_string());
+    }
+    let genesis = GenesisHash::parse_hex(&genesis_hash).map_err(|error| error.to_string())?;
+    let expected = ChainIdentity::new(Some(network.clone()), shard.clone(), genesis)
+        .map_err(|error| error.to_string())?;
+    client.set_discovery(DiscoveryMode::Disabled);
+    client.set_expected_network(network.clone());
+    client.set_expected_shard(shard.clone());
+    let plan = client
+        .plan_write_checked(phlo_price, Some(&expected))
         .await
         .map_err(|error| error.to_string())?;
+    let status = client
+        .seed_status()
+        .await
+        .map_err(|error| error.to_string())?;
+    if status["networkId"].as_str() != Some(network.as_str())
+        || status["shardId"].as_str() != Some(shard.as_str())
+        || plan.genesis_hash != Some(genesis)
+    {
+        return Err("destination identity mismatch".to_string());
+    }
     let signed = wallet
         .sign_deploy(
             &term,
             &DeploySignOptions {
-                valid_after: tip,
+                valid_after: plan.anchor,
                 phlo_limit,
-                phlo_price,
-                shard,
+                phlo_price: plan.phlo_price,
+                shard: shard.clone(),
+                genesis_hash: genesis.to_hex(),
+                network: network.clone(),
                 timestamp_millis: None,
             },
         )
         .map_err(|error| error.to_string())?;
     let body = serde_json::to_string(&signed.body).map_err(|error| error.to_string())?;
+    client.bind_write(&signed.deploy_id, &plan.base);
     match client
-        .deploy_body(&body, &signed.deploy_id, term.len())
+        .deploy_body_on(&plan.base, &body, &signed.deploy_id, term.len())
         .await
     {
         Ok(()) => {}
@@ -683,20 +719,30 @@ async fn submit(args: SubmitArgs) -> CliResult<ExitCode> {
         .wait_processed(&signed.deploy_id, policy)
         .await
         .map_err(|error| format!("deploy {}: {error}", signed.deploy_id))?;
+    if status.is_processed() {
+        let inclusion = client
+            .verify_inclusion(&signed.deploy_id, &status, Some(&expected), policy)
+            .await
+            .map_err(|error| error.to_string())?;
+        let terminal = client
+            .seed_status()
+            .await
+            .map_err(|error| error.to_string())?;
+        if terminal["networkId"].as_str() != Some(network.as_str())
+            || terminal["shardId"].as_str() != Some(shard.as_str())
+            || inclusion.shard_id != shard
+            || inclusion.errored
+        {
+            return Err(
+                "deploy did not have successful inclusion on the reviewed chain".to_string(),
+            );
+        }
+    }
     match status {
         DeployStatus::ProcessedWithSuccess {
             deploy_result,
             block,
         } => {
-            client
-                .wait_finalized(&block.block_hash, policy)
-                .await
-                .map_err(|error| {
-                    format!(
-                        "deploy {} processed in {} but not final: {error}",
-                        signed.deploy_id, block.block_hash
-                    )
-                })?;
             let reply = match deploy_result.first() {
                 Some(value) => decode_reply_json(
                     &serde_json::to_string(value).map_err(|error| error.to_string())?,

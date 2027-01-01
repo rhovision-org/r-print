@@ -72,6 +72,8 @@ class FakeTransport implements NodeTransport {
     },
   };
   finalized = true;
+  genesisHash = "11".repeat(32);
+  detail = { blockInfo: { blockHash: "block-1", blockNumber: 7, shardId: "/root", rejectedDeploys: [] as string[] }, deploys: [{ sig: "deploy-1", errored: false }] };
   stat: NodeStatus = {
     networkId: "testnet",
     shardId: "/root",
@@ -83,6 +85,10 @@ class FakeTransport implements NodeTransport {
   async status() {
     return this.stat;
   }
+  async shards() {
+    return { primaryShard: "/root", shards: [{ shardId: "/root", genesisHash: this.genesisHash }] };
+  }
+  async blockDetail() { return this.detail; }
   async height() {
     return 11;
   }
@@ -112,6 +118,8 @@ const CONFIG: LiveConfig = {
   nodeUrl: "http://node",
   rootUri: "rho:id:root",
   shardId: "/root",
+  networkId: "testnet",
+  genesisHash: "11".repeat(32),
   phloLimit: 4_000_000,
   phloPrice: 1,
   processedTimeoutMs: 50,
@@ -236,6 +244,32 @@ describe("LiveApi reads", () => {
       replySource: "none",
     });
     await expect(api.publicationInfo("rho:id:p")).rejects.toThrow(/no reply/);
+  });
+});
+
+describe("LiveApi D1 receipt trust boundary", () => {
+  it("refuses wrong genesis before sending signed bytes", async () => {
+    const { api, transport } = setup();
+    transport.genesisHash = "22".repeat(32);
+    await expect(api.addMember("rho:id:p", { opId: "op", memberId: "1111m", role: "writer", did: "did:byoid:x", attestationHash: "" })).rejects.toThrow(/genesis/);
+    expect(transport.submitted).toHaveLength(0);
+  });
+  it("refuses finalized block missing the exact deploy", async () => {
+    const { api, transport, log } = setup();
+    transport.detail.deploys = [{ sig: "another", errored: false }];
+    await expect(api.removeMember("rho:id:p", { opId: "op", memberId: "1111m" })).rejects.toThrow(/absent/);
+    expect(log.list()[0]?.status).not.toBe("finalized");
+  });
+  it("refuses merge-rejected deploy even when processed and finalized", async () => {
+    const { api, transport } = setup();
+    transport.detail.blockInfo.rejectedDeploys = ["deploy-1"];
+    await expect(api.removeMember("rho:id:p", { opId: "op", memberId: "1111m" })).rejects.toThrow(/merge rejected/);
+  });
+  it("refuses terminal identity drift", async () => {
+    const { api, transport, log } = setup();
+    transport.isFinalized = async () => { transport.genesisHash = "22".repeat(32); return true; };
+    await expect(api.removeMember("rho:id:p", { opId: "op", memberId: "1111m" })).rejects.toThrow(/genesis/);
+    expect(log.list()[0]?.status).not.toBe("finalized");
   });
 });
 
@@ -397,6 +431,8 @@ describe("LiveApi writes", () => {
         block: { blockHash: "block-2", blockNumber: 8 },
       },
     };
+    transport.detail.blockInfo.blockHash = "block-2";
+    transport.detail.blockInfo.blockNumber = 8;
     const reply = await api.publishArticle("rho:id:a", { opId: "op" });
     expect(reply).toEqual({ ok: false, reason: "status" });
     expect(log.list()[0]?.status).toBe("refused");

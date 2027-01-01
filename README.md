@@ -107,12 +107,18 @@ make web-e2e-fixture   # browser fixture suite; no node and no WASM
 Optional devnet campaign:
 
 ```sh
-make devnet-up rcash-keys rcash-bootstrap keys install
+make devnet-up
+# Set RPRINT_NETWORK and RPRINT_GENESIS_HASH from the reviewed local fixture first.
+make rcash-keys rcash-bootstrap keys install
 make unit-all
 make client-live      # real WASM signing + HTTP: publication, commission, article, edition, multisig
 make cli-live         # CLI read/submit against the same devnet
 make web-e2e-live NODE=http://127.0.0.1:40403  # real Chromium browser journey
 ```
+
+The historical pre-D1 full campaign [52958920858](https://github.com/rhovision-org/r-print/actions/runs/52958920858)
+qualified the old pinned node/r-cash pair. It is not evidence for the D1 candidate or public Testnet.
+The current D1 candidate requires a reviewed chain identity, domain-bound signatures and verified inclusion.
 
 The measured contract campaign on 2026-11-23 passed all 18 suites on a local single-validator
 devnet (rholo node 0.1.0 build `8fe0136`). The live client smoke was recorded later on the

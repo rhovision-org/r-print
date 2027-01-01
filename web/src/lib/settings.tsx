@@ -15,6 +15,8 @@ export interface Settings {
   nodeUrl: string;
   rootUri: string;
   shardId: string;
+  networkId: string;
+  genesisHash: string;
   phloLimit: number;
   phloPrice: number;
   processedTimeoutMs: number;
@@ -34,6 +36,8 @@ export function defaultSettings(): Settings {
     nodeUrl: env.VITE_RPRINT_NODE ?? "http://localhost:40403",
     rootUri: env.VITE_RPRINT_ROOT ?? "",
     shardId: "/root",
+    networkId: env.VITE_RPRINT_NETWORK ?? "",
+    genesisHash: env.VITE_RPRINT_GENESIS_HASH ?? "",
     phloLimit: 4_000_000,
     phloPrice: 1,
     processedTimeoutMs: 120_000,
@@ -79,6 +83,8 @@ export function liveConfig(settings: Settings): LiveConfig {
     nodeUrl: settings.nodeUrl,
     rootUri: settings.rootUri,
     shardId: settings.shardId,
+    networkId: settings.networkId,
+    genesisHash: settings.genesisHash,
     phloLimit: settings.phloLimit,
     phloPrice: settings.phloPrice,
     processedTimeoutMs: settings.processedTimeoutMs,

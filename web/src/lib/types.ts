@@ -409,6 +409,8 @@ export interface LiveConfig {
   nodeUrl: string;
   rootUri: string;
   shardId: string;
+  networkId: string;
+  genesisHash: string;
   phloLimit: number;
   phloPrice: number;
   processedTimeoutMs: number;

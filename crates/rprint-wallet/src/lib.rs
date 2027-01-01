@@ -11,7 +11,7 @@ pub use decode::{decode_reply_json, ReplyJson};
 
 use rcash_chain::address::eth_address_from_public_key;
 use rcash_chain::deploy::DeployOptions;
-use rcash_chain::KeyPair;
+use rcash_chain::{DeployDomain, GenesisHash, KeyPair};
 use rprint_core::{admin_payload, canonical, edition_manifest_items};
 use serde::Serialize;
 use serde_json::Value;
@@ -57,6 +57,9 @@ pub struct DeploySignOptions {
     pub phlo_limit: i64,
     pub phlo_price: i64,
     pub shard: String,
+    /// Reviewed destination genesis; empty/malformed values fail closed.
+    pub genesis_hash: String,
+    pub network: String,
     /// `None` uses the current wall clock; tests and parity fixtures pin it.
     pub timestamp_millis: Option<i64>,
 }
@@ -68,15 +71,19 @@ impl Default for DeploySignOptions {
             phlo_limit: 1_000_000,
             phlo_price: 1,
             shard: "/root".to_string(),
+            genesis_hash: String::new(),
+            network: String::new(),
             timestamp_millis: None,
         }
     }
 }
 
 impl DeploySignOptions {
-    pub fn devnet(valid_after: i64) -> Self {
+    pub fn devnet(valid_after: i64, network: String, genesis_hash: String) -> Self {
         Self {
             valid_after,
+            network,
+            genesis_hash,
             ..Self::default()
         }
     }
@@ -159,8 +166,14 @@ impl Wallet {
         let data = builder
             .build()
             .map_err(|error| WalletError::Term(error.to_string()))?;
+        if options.network.trim().is_empty() || options.shard.trim().is_empty() {
+            return Err(WalletError::Signing(
+                "reviewed network and shard are required".into(),
+            ));
+        }
+        let genesis_hash = GenesisHash::parse_hex(&options.genesis_hash).map_err(map_key)?;
         let signed = key
-            .sign_deploy(data)
+            .sign_deploy(data, &DeployDomain::Chain { genesis_hash })
             .map_err(|error| WalletError::Signing(error.to_string()))?;
         let body = signed.request_body();
         Ok(SignedRequest {
@@ -286,20 +299,41 @@ mod tests {
     }
 
     #[test]
-    fn deploy_signing_matches_the_r0a_parity_fixture() {
+    fn deploy_signing_preserves_legacy_fixture_and_binds_d1_genesis() {
         let wallet = fixed_wallet(&"01".repeat(32));
         let options = DeploySignOptions {
             valid_after: 12_345,
             phlo_limit: 1_000_000,
             phlo_price: 1,
             shard: "/root".to_string(),
+            genesis_hash: "11".repeat(32),
+            network: "synthetic".to_string(),
             timestamp_millis: Some(1_700_000_000_000),
         };
-        let signed = wallet.sign_deploy("Nil", &options).unwrap();
+        let data = DeployOptions::new("Nil")
+            .phlo(options.phlo_limit, options.phlo_price)
+            .valid_after_block_number(options.valid_after)
+            .shard_id(options.shard.clone())
+            .timestamp(1_700_000_000_000)
+            .build()
+            .unwrap();
+        // Historical parity only; the public wallet never selects this scheme.
+        let legacy = wallet.key().unwrap().sign_deploy_legacy(data).unwrap();
         assert_eq!(
-            signed.body["signature"].as_str().unwrap(),
+            legacy.request_body()["signature"].as_str().unwrap(),
             "3044022059126613d09aad982947545c814ee8f4bc44ced6441f70cd8d29840c2d90f78c02206b2e2b145457fd54329096b246e005b64bdaa76ffd94563ec00613bea38d6287"
         );
+        let signed = wallet.sign_deploy("Nil", &options).unwrap();
+        assert_eq!(signed, wallet.sign_deploy("Nil", &options).unwrap());
+        assert_ne!(signed.deploy_id, legacy.deploy_id);
+        let mut wrong = options.clone();
+        wrong.genesis_hash = "22".repeat(32);
+        assert_ne!(
+            signed.deploy_id,
+            wallet.sign_deploy("Nil", &wrong).unwrap().deploy_id
+        );
+        wrong.genesis_hash.clear();
+        assert!(wallet.sign_deploy("Nil", &wrong).is_err());
         assert_eq!(signed.deploy_id, signed.body["signature"].as_str().unwrap());
         assert_eq!(
             wallet.info().unwrap().address,

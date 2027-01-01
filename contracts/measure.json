@@ -52,7 +52,7 @@
       "contracts": 16
     },
     "21_commission_escrow.rho": {
-      "bytes": 22005,
+      "bytes": 22379,
       "depth": 35,
       "contracts": 37
     },
@@ -77,7 +77,7 @@
       "contracts": 19
     },
     "40_payments.rho": {
-      "bytes": 6447,
+      "bytes": 6545,
       "depth": 23,
       "contracts": 6
     }

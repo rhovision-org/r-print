@@ -4,6 +4,9 @@ import type { APIRequestContext } from "@playwright/test";
 
 export const LIVE_ENABLED = process.env.RPRINT_E2E_LIVE === "1";
 export const nodeUrl = process.env.RPRINT_NODE ?? "http://localhost:40403";
+if (LIVE_ENABLED && !["localhost", "127.0.0.1"].includes(new URL(nodeUrl).hostname)) {
+  throw new Error("live browser smoke is disposable-loopback only");
+}
 export const password = process.env.RPRINT_E2E_PASSWORD ?? "browser-e2e-password";
 
 export function repoRoot(): string {

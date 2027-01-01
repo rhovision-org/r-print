@@ -15,7 +15,8 @@
 - optional sibling checkouts of r-sure (`../RSure`) and r-gen (`../RGen`) for the cover and
   knowledge campaign; `SIBLINGS_DIR` overrides the parent directory
 
-The workspace pins r-cash at `49b441d` and `rchain-crypto` at rholo `841cb84`. The local node
+The D1 candidate pins r-cash at `9bcc2121` and `rchain-crypto` at rholo `841cb84`. Historical
+pre-D1 evidence used r-cash `49b441d`; that evidence is not a current-node qualification. The local node
 checkout used for the recorded campaign was rholo node `0.1.0` build `8fe0136` on port
 50403.
 
@@ -39,7 +40,9 @@ with the target node's parser.
 ## Devnet
 
 ```sh
-make devnet-up rcash-keys rcash-bootstrap keys install
+make devnet-up
+# Supply the reviewed local chain identity via RPRINT_NETWORK and RPRINT_GENESIS_HASH.
+make rcash-keys rcash-bootstrap keys install
 make unit-all
 ```
 

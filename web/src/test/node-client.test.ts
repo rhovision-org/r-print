@@ -4,6 +4,8 @@ import {
   DeployRejected,
   HttpTransport,
   waitFinalized,
+  verifyIdentity,
+  verifyInclusion,
   type NodeTransport,
 } from "../lib/node-client";
 
@@ -46,6 +48,28 @@ describe("HttpTransport", () => {
     );
     expect(await transport.height()).toBe(4);
     expect(calls[0]?.url).toBe("http://node/api/v1/status");
+  });
+
+  it("checks the exact D1 identity and finalized inclusion via the real HTTP routes", async () => {
+    const calls: Call[] = [];
+    const genesisHash = "11".repeat(32);
+    const identity = { networkId: "fixture", shardId: "/root", genesisHash };
+    const status = response(200, JSON.stringify({ ...identity, latestBlockNumber: 4 }));
+    const shards = response(200, JSON.stringify({ primaryShard: "/root", shards: [identity] }));
+    const detail = response(200, JSON.stringify({
+      blockInfo: { blockHash: "b", blockNumber: 1, shardId: "/root", rejectedDeploys: [] },
+      deploys: [{ sig: "aa", errored: false }],
+    }));
+    const transport = new HttpTransport("http://node", fakeFetch(
+      [status, shards, detail, response(200, "true"), status, shards], calls,
+    ));
+    await verifyIdentity(transport, identity);
+    await verifyInclusion(transport, identity, "aa", { blockHash: "b", blockNumber: 1 }, 50);
+    expect(calls.map(({ url }) => url)).toEqual([
+      "http://node/api/v1/status", "http://node/api/v1/shards",
+      "http://node/api/v1/block/b", "http://node/api/is-finalized/b",
+      "http://node/api/v1/status", "http://node/api/v1/shards",
+    ]);
   });
 
   it("posts a bare JSON string to explore-deploy", async () => {
