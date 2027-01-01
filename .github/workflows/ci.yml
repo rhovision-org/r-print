@@ -148,7 +148,7 @@ jobs:
       RCASH_COMMIT: 9bcc2121d438bb205e3d44a0fc3e45a2bac22cf1
       RHOLO_COMMIT: 54bcb4c041f63dd7fbd5042de56acbf610bf3f8d
       RPRINT_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
-      RSURE_COMMIT: d4080c2a9fa4d594a7f36e005e5b99ebd269f8f4
+      RSURE_COMMIT: 5ebf77abae9fdc8af6a6c68c68aa0520eb0b6572
       RGEN_COMMIT: 953851b174e1d117d29cb91245547dfd1e73de28
       RHOLO_RUN: '52948810041'
       RHOLO_ARTIFACT: '18322534076'
